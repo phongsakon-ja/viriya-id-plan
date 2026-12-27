@@ -1,7 +1,7 @@
 /* ผู้ช่วยตัวจิ๋ว (service worker) — เปลี่ยน VERSION ทุกครั้งที่แก้ไฟล์หน้าเว็บ */
-const VERSION = 'viriya-4.12.1';
+const VERSION = 'viriya-4.13.0';
 const SHELL = 'shell-' + VERSION, MEDIA = 'media-v2';
-const PRECACHE = ['./', './index.html', './app.css', './v3.css', './v4.css', './ripple.js', './samples.js', './book-edit.js', './book-live.js', './app.js', './tour.js', './data.js', './detail.js', './model.js', './guide.js', './guide-shots.js', './tasks.js', './plans.js', './config.js', './manifest.webmanifest', './book.html', './book.css', './book-font.js',
+const PRECACHE = ['./', './index.html', './app.css', './v3.css', './v4.css', './ripple.js', './docx.js', './samples.js', './book-edit.js', './book-live.js', './app.js', './tour.js', './data.js', './detail.js', './model.js', './guide.js', './guide-shots.js', './tasks.js', './plans.js', './config.js', './manifest.webmanifest', './book.html', './book.css', './book-font.js',
   './assets/icons/icon-192.png', './assets/img/logo-256.png', './assets/img/hero-monk.webp', './assets/goals/G1.webp', './assets/goals/G2.webp', './assets/goals/G3.webp', './assets/goals/G4.webp', './assets/goals/G1-icon.webp', './assets/goals/G2-icon.webp', './assets/goals/G3-icon.webp', './assets/goals/G4-icon.webp', './assets/goals/ALL-icon.webp', './assets/goals/G1-emblem.webp', './assets/goals/G2-emblem.webp', './assets/goals/G3-emblem.webp', './assets/goals/G4-emblem.webp', './assets/goals/ALL-emblem.webp', './assets/img/logo.webp', './assets/img/wheel.webp', './assets/icons/apple-touch-icon.png', './assets/img/profile.jpg', './assets/img/profile-full.jpg',
   './assets/img/school.png', './assets/img/cover-2569-s.webp', './assets/img/cover-2570-s.webp', './assets/img/cover-2571-s.webp', './assets/img/garuda.png', './assets/img/sbu-seal.png', './assets/img/sbu-logo.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(SHELL).then(c => c.addAll(PRECACHE)).catch(() => {})));

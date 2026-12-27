@@ -114,7 +114,6 @@
       $('#bkEdit').hidden = $('#bkWord').hidden = true; document.body.classList.remove('busy'); zoom(); hint('ปกพร้อมแล้ว รอแผนของปีนี้'); return;
     }
     const { secs, T, F } = prepare(), sheets = new Map(), toc = [];
-    const word = secs.map(s => s.cloneNode(true));
     /* เนื้อหาก่อน เพื่อให้รู้เลขหน้า แล้วจึงทำสารบัญ */
     let no = 0; const pageOf = new Map();
     secs.filter(s => s.dataset.k === 'body' || s.dataset.k === 'divider').forEach(s => {
@@ -130,12 +129,12 @@
     const heads = fronts.map(s => s.innerHTML); let fr = [], L;
     for (let pass = 0; pass < 2; pass++) { /* รอบ 2 ใช้เลขหน้าส่วนต้นที่รู้แล้ว */
       fronts.forEach(s => (sheets.get(s) || []).forEach(m => m.remove())); L = lists(fr); let k = 0; const nf = [];
-      fronts.forEach((s, i) => { const c = s.cloneNode(false); c.innerHTML = heads[i]; if (s.dataset.auto) c.insertAdjacentHTML('beforeend', `<ul class="toc">${L[s.dataset.auto]}</ul>`); const made = paginate(c, out); sheets.set(s, made); if (s.dataset.k !== 'front') return; if (s.dataset.toc) nf.push({ t: s.dataset.toc, n: LET[k] }); made.forEach((m, j) => { const a = LET[k++]; if (j || s.dataset.auto) { const e = document.createElement('span'); e.className = 'pn'; e.textContent = a; m.appendChild(e); } }); });
+      fronts.forEach((s, i) => { const c = s.cloneNode(false); c.innerHTML = heads[i]; if (s.dataset.auto) c.insertAdjacentHTML('beforeend', `<ul class="toc">${L[s.dataset.auto]}</ul>`); const made = paginate(c, out); sheets.set(s, made); if (s.dataset.k !== 'front') return; if (s.dataset.toc) nf.push({ t: s.dataset.toc, n: LET[k] }); made.forEach((m, j) => { m.dataset.fn = k + 1; const a = LET[k++]; if (j || s.dataset.auto) { const e = document.createElement('span'); e.className = 'pn'; e.textContent = a; m.appendChild(e); } }); });
       fr = nf;
     }
     const bk = secs.find(s => s.dataset.k === 'back'); sheets.set(bk, paginate(bk, out));
     secs.forEach(s => (sheets.get(s) || []).forEach(m => out.appendChild(m)));
-    last = { word, L }; window.BOOK_INFO = { pages: out.children.length, body: no, T: T.length, F: F.length };
+    last = { L }; window.BOOK_INFO = { pages: out.children.length, body: no, T: T.length, F: F.length };
     document.body.classList.remove('busy'); zoom();
     hint(`${BK.at ? 'ข้อมูล ณ ' + BK.at + ' · ' : ''}${out.children.length} หน้า${count() ? ' · แก้ไขไว้ ' + count() + ' ส่วน' : ''}`);
   }
@@ -143,7 +142,7 @@
   addEventListener('resize', zoom);
   const wait = (p, ms) => Promise.race([Promise.resolve(p).catch(() => { }), new Promise(r => setTimeout(r, ms))]);
   const imgs = () => Promise.all([...src.querySelectorAll('[data-k=title] img,[data-k=memo] img')].map(i => i.decode ? i.decode().catch(() => { }) : 0));
-  (async () => { await wait(window.BOOK_FONT, 6000); await wait(document.fonts.ready, 2000); await wait(imgs(), 3000); build(); window.BOOK_READY = true; })();
+  (async () => { await wait(Promise.all(['400', '700', 'italic 400', 'italic 700'].map(w => document.fonts.load(w + ' 16px "TH Sarabun New"', 'กขค'))), 8000); await wait(window.BOOK_FONT, 6000); await wait(document.fonts.ready, 2000); await wait(imgs(), 3000); build(); window.BOOK_READY = true; })();
 
   /* ---------- แก้ไข ---------- */
   function flush() {
@@ -205,34 +204,18 @@
   });
   addEventListener('beforeunload', flush);
 
-  /* ---------- ส่งออก Word (MHTML .doc) ---------- */
+  /* ---------- ส่งออก Word (.docx) จากหน้าที่จัดแล้ว หน้าต่อหน้า ---------- */
   $('#bkWord').onclick = async () => {
-    if (on) setEdit(false); if (!last) return; msg('กำลังเตรียมไฟล์ Word…');
-    const c = document.createElement('div'), parts = [], B = '----=_viriya_book';
-    last.word.forEach(s => { const d = s.cloneNode(true); if (d.dataset.auto) { if (!last.L[d.dataset.auto].includes('<i>')) return; const t = document.createElement('div'); t.innerHTML = last.L[d.dataset.auto]; d.insertAdjacentHTML('beforeend', '<table class="tocw">' + [...t.children].map(x => `<tr><td${x.classList.contains('l2') ? ' style="padding-left:1cm"' : ''}>${x.children[0].innerHTML}</td><td align="right" width="60">${x.lastElementChild.innerHTML}</td></tr>`).join('') + '</table>'); } c.appendChild(d); });
-    for (const v of c.querySelectorAll('svg.chart')) { /* Word ไม่รองรับ SVG: วาดเป็น PNG */
-      try { const b = v.viewBox.baseVal, x = v.cloneNode(true); x.setAttribute('xmlns', 'http://www.w3.org/2000/svg'); x.setAttribute('width', b.width * 2); x.setAttribute('height', b.height * 2); const i = new Image(); i.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(x.outerHTML); await i.decode(); const k = document.createElement('canvas'); k.width = b.width * 2; k.height = b.height * 2; k.getContext('2d').drawImage(i, 0, 0); const m = new Image(); m.src = k.toDataURL('image/png'); m.dataset.w = 545; m.dataset.h = Math.round(545 * b.height / b.width); v.replaceWith(m); } catch (e) { v.remove(); }
-    }
-    for (const im of c.querySelectorAll('img')) {
-      try {
-        const bl = await (await fetch(im.getAttribute('src'))).blob(), u = await new Promise(r => { const f = new FileReader(); f.onload = () => r(f.result); f.readAsDataURL(bl); });
-        const loc = 'file:///C:/viriya/b' + (parts.length + 1) + '.' + (bl.type.split('/')[1] || 'jpg').replace('jpeg', 'jpg'); parts.push({ type: bl.type, b64: u.split(',')[1], loc }); im.setAttribute('src', loc);
-        const k = im.closest('[data-k=cover],[data-k=back]') ? [794, 1120] : im.classList.contains('garuda') ? [53, 57] : im.classList.contains('tp-logo') ? [128, 128] : im.dataset.w ? [im.dataset.w, im.dataset.h] : im.closest('.evr') ? [250, 180] : null; if (k) { im.setAttribute('width', k[0]); im.setAttribute('height', k[1]); }
-      } catch (e) { im.remove(); }
-    }
-    c.querySelectorAll('.flow,.evr').forEach(f => { f.outerHTML = '<table class="' + (f.className.includes('evr') ? 'mt' : '') + '"><tr>' + [...f.children].map(d => '<td>' + d.innerHTML + '</td>').join('') + '</tr></table>'; });
-    c.querySelectorAll('.memo-head').forEach(h => { const im = h.querySelector('img'); h.outerHTML = `<table class="mt"><tr><td width="80">${im ? im.outerHTML : ''}</td><td class="memo-title" align="center"><b>บันทึกข้อความ</b></td><td width="80">&nbsp;</td></tr></table>`; });
-    c.querySelectorAll('.mt2').forEach(t => { t.className = 'mt'; const v = t.querySelector('.v1'); if (v) { v.className = 'v'; v.setAttribute('width', '43%'); } });
-    c.querySelectorAll('figure,figcaption').forEach(f => { const d = document.createElement('div'); d.className = f.className; d.append(...f.childNodes); f.replaceWith(d); });
-    c.querySelectorAll('.title-page').forEach(t => t.setAttribute('align', 'center'));
-    const secs = [...c.children].map(s => { const k = s.dataset.k; return `<div class="${k === 'cover' || k === 'back' ? 'Cover' : k === 'memo' ? 'Memo' : 'Sec'}"><div class="${s.className}">${k === 'divider' ? '<br><br><br><br><br><br><br><br>' : ''}${s.innerHTML}</div></div>`; });
-    const css = [...document.styleSheets].filter(s => /book\.css/.test(s.href || '')).flatMap(s => [...s.cssRules]).filter(r => r.selectorText && !/toolbar|fmt|editing|bk-msg|sheet|\.src|\.book|\.in\b|busy|garuda|title-page|^html|^body|^:root|\*|memo-(head|title)/.test(r.selectorText)).map(r => r.cssText).join('\n').replace(/var\(--ink\)/g, '#111').replace(/var\(--line\)/g, '#000').replace(/var\(--head\)/g, '#ececec').replace(/var\(--grp\)/g, '#f5f5f5');
-    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>รูปเล่ม ID Plan</title><style>@page Cover{size:21cm 29.7cm;margin:0}@page Memo{size:21cm 29.7cm;margin:1.5cm 2cm 2cm 3cm}div.Memo{page:Memo}@page Sec{size:21cm 29.7cm;margin:3.81cm 2.54cm 2.54cm 3.81cm}div.Cover{page:Cover}div.Sec{page:Sec}body{font-family:'TH Sarabun New','TH SarabunPSK',sans-serif;font-size:16pt;line-height:1.15}.memo-title{font-size:29pt;font-weight:bold;text-align:center;text-indent:0}.title-page{text-align:center}
-${css}
-.tocw td{border:0;font-size:16pt;padding:1pt 4pt}.memo p{text-indent:2.5cm;text-align:left;margin:6pt 0 0}.memo p.ni{text-indent:0}.memo p.it{text-indent:2.5cm;margin:0}.title-page div{text-align:center}</style></head><body>${secs.join('<br clear="all" style="page-break-before:always;mso-break-type:section-break">')}</body></html>`;
-    const wrap = s => s.replace(/.{76}/g, '$&\r\n'); let o = `MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="${B}"; type="text/html"\r\n\r\n--${B}\r\nContent-Type: text/html; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\nContent-Location: file:///C:/viriya/book.htm\r\n\r\n${wrap(btoa(unescape(encodeURIComponent(html))))}\r\n`;
-    parts.forEach(p => { o += `--${B}\r\nContent-Type: ${p.type}\r\nContent-Transfer-Encoding: base64\r\nContent-Location: ${p.loc}\r\n\r\n${wrap(p.b64)}\r\n`; });
-    window.__bookDoc = o + `--${B}--\r\n`;
-    const u = URL.createObjectURL(new Blob([window.__bookDoc], { type: 'application/msword' })), l = document.createElement('a'); l.href = u; l.download = `รูปเล่ม ID Plan ${BK.y}.doc`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); msg('ดาวน์โหลดไฟล์ Word แล้ว');
+    if (on) setEdit(false); if (!last) return; const b = $('#bkWord'); b.disabled = true; msg('กำลังเตรียมไฟล์ Word อาจใช้เวลาสักครู่…');
+    await new Promise(r => setTimeout(r, 60)); const z = out.style.zoom; out.style.zoom = 1;
+    try {
+      const IN = 96, CM = 96 / 2.54, pages = [...out.children].map(s => {
+        const full = s.classList.contains('cover'), memo = s.classList.contains('memo'), no = +(s.dataset.fn || s.dataset.n || 0);
+        return { el: s, box: s.querySelector('.in'), full, w: 21 * CM, h: 29.7 * CM, no, fmt: s.dataset.fn ? 'th' : '', show: !!s.querySelector('.pn'), m: full ? { t: 0, r: 0, b: 0, l: 0 } : memo ? { t: 1.5 * CM, r: 2 * CM, b: 2 * CM, l: 3 * CM } : { t: 1.5 * IN, r: IN, b: IN, l: 1.5 * IN } };
+      });
+      const blob = await VDocx.build({ pages, title: `รูปเล่ม ID Plan ${BK.y}`, header: .85 * IN, slack: .3 * IN });
+      window.__bookDoc = blob; VDocx.save(blob, `รูปเล่ม ID Plan ${BK.y}`); msg('ดาวน์โหลดไฟล์ Word แล้ว');
+    } catch (e) { console.error(e); msg('สร้างไฟล์ Word ไม่สำเร็จ ลองโหลดหน้าใหม่แล้วกดอีกครั้ง'); }
+    out.style.zoom = z; b.disabled = false;
   };
 })();

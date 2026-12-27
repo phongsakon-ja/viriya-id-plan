@@ -1124,57 +1124,37 @@
     if (on) { prev.oninput = () => { clearTimeout(prev._t); prev._t = setTimeout(() => { const h = cleanDoc(prev).innerHTML; docSave(k, h); $('#printArea').innerHTML = h; $('#docNote').hidden = false; }, 400); }; const f = $('.paper', prev); f && f.focus(); }
     else { prev.oninput = null; toast('บันทึกเอกสารแล้ว', 'ok'); }
   }
-  async function inlineImgs(root, abs) {
-    for (const img of $$('img', root)) {
-      const src = img.getAttribute('src') || ''; if (/^data:/.test(src)) continue;
-      if (abs) { img.src = new URL(src, location.href).href; continue; }
-      try { const bl = await (await fetch(src)).blob(); img.setAttribute('src', await readAsDataURL(bl)); } catch (e) { img.remove(); }
-    }
-  }
-  const DOC_CSS = `@page{size:21cm 29.7cm;margin:2.5cm 2cm 2cm 3cm}@page Section1{size:21cm 29.7cm;margin:2.5cm 2cm 2cm 3cm}div.Section1{page:Section1}
-    body{font-family:'TH Sarabun New','TH SarabunPSK',sans-serif;font-size:16pt;line-height:1.15}h1{font-size:18pt;text-align:center;margin:6pt 0}h2{font-size:16pt;margin:12pt 0 4pt}
-    p{margin:0 0 6pt;text-indent:2.5cm}table{border-collapse:collapse;width:100%;margin:4pt 0 8pt}td,th{border:1px solid #000;padding:2pt 5pt;vertical-align:top;font-size:15pt}th{background:#EEE}
-    .c{text-align:center}.head{text-align:center}.head img{height:2.4cm}.memo-h img{height:1.5cm}.memo-t{font-size:29pt;text-align:center}.mt{margin:0}.mt td{border:0;padding:0 4pt 0 0;font-size:16pt;vertical-align:bottom}.mt td.k{font-size:20pt;font-weight:bold;white-space:nowrap;width:1%}.mt td.v{border-bottom:1pt dotted #000}.mt td.memo-t{font-size:29pt;font-weight:bold}.memo{line-height:1}.memo p{margin-bottom:3pt}.memo .dirbox{margin-top:6pt}.mt2 td.v1{width:43%}.ml{text-indent:0;margin-top:6pt}.it{text-indent:2.5cm;margin:0}.memo .sig1{margin-left:7cm}.dirbox{border:.75pt solid #000;padding:4pt 8pt;margin-top:10pt}.ph{width:2.6cm}.sig,.sig1{margin-top:18pt;text-align:center}.paper{page-break-after:always}.draftmark{color:#A00}`;
-  async function docHTML(withAbs) {
-    const c = cleanDoc($('#docPrev'));
-    /* Word อ่านคลาสได้ทีละตัวและไม่รู้จัก position: จัดหัวบันทึกข้อความเป็นตารางแทน */
-    $$('.memo-h', c).forEach(h => { const im = h.querySelector('img'); h.outerHTML = `<table class="mt"><tr><td width="80">${im ? im.outerHTML : ''}</td><td class="memo-t" align="center"><b>บันทึกข้อความ</b></td><td width="80">&nbsp;</td></tr></table>`; });
-    $$('.mt2', c).forEach(t => { t.className = 'mt'; const v = t.querySelector('.v1'); if (v) { v.className = 'v'; v.setAttribute('width', '43%'); } });
-    $$('.paper.memo', c).forEach(x => { x.className = 'memo'; $$('.sig1', x).forEach(g => { g.innerHTML = g.innerHTML.replace(/^(\s*<br>)+/, m => m.slice(0, m.lastIndexOf('<br>'))); }); });
-    await inlineImgs(c, withAbs);
-    return c.innerHTML;
-  }
-  function mhtml(title, body) {
-    const parts = [], B = '----=_viriya_boundary';
-    body = body.replace(/src="data:([\w/+.-]+);base64,([^"]+)"/g, (m0, type, b64) => { const n = parts.length + 1, loc = `file:///C:/viriya/img${n}.${(type.split('/')[1] || 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg')}`; parts.push({ type, b64, loc }); return `src="${loc}"`; });
-    const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40"><head><meta charset="utf-8"><title>${esc(title)}</title><style>${/class="memo"/.test(body) ? DOC_CSS.replace(/margin:2\.5cm 2cm 2cm 3cm/g, 'margin:1.5cm 2cm 2cm 3cm') : DOC_CSS}</style></head><body><div class="Section1">${body}</div></body></html>`;
-    const b64u = s => btoa(unescape(encodeURIComponent(s))).replace(/.{76}/g, '$&\r\n');
-    let out = `MIME-Version: 1.0\r\nContent-Type: multipart/related; boundary="${B}"; type="text/html"\r\n\r\n--${B}\r\nContent-Type: text/html; charset="utf-8"\r\nContent-Transfer-Encoding: base64\r\nContent-Location: file:///C:/viriya/doc.htm\r\n\r\n${b64u(html)}\r\n`;
-    parts.forEach(p => { out += `--${B}\r\nContent-Type: ${p.type}\r\nContent-Transfer-Encoding: base64\r\nContent-Location: ${p.loc}\r\n\r\n${p.b64.replace(/.{76}/g, '$&\r\n')}\r\n`; });
-    return out + `--${B}--\r\n`;
+  /* Word และ Google Docs ใช้ไฟล์ .docx เดียวกัน สร้างจากหน้ากระดาษที่เห็นบนจอ (docx.js) */
+  const PX = 96 / 2.54;
+  async function docBlob(title, opt) {
+    const prev = $('#docPrev'); if (prev.classList.contains('editing')) docToggle($('[data-act=docedit]'));
+    try { await Promise.all(['400 16px "TH Sarabun New"', '700 16px "TH Sarabun New"'].map(f => document.fonts.load(f, 'กขค'))); } catch (e) { }
+    const pages = $$('.paper', prev).map((el, i) => ({ el, no: i + 1, fmt: 'dash', show: i > 0, w: 21 * PX, h: 29.7 * PX, m: { t: (el.classList.contains('memo') ? 1.5 : 2.5) * PX, r: 2 * PX, b: 2 * PX, l: 3 * PX } }));
+    return VDocx.build(Object.assign({ pages, title }, opt));
   }
   async function docWord(btn) {
-    const title = btn.closest('.doc-tools').dataset.title; toast('กำลังเตรียมไฟล์ Word…');
-    const blob = new Blob([mhtml(title, await docHTML(false))], { type: 'application/msword' }), u = URL.createObjectURL(blob), l = document.createElement('a');
-    l.href = u; l.download = title.replace(/[\\/:*?"<>|]/g, '') + '.doc'; l.click(); setTimeout(() => URL.revokeObjectURL(u), 3000);
-    toast('ดาวน์โหลดไฟล์ Word แล้ว เปิดด้วย Microsoft Word ได้ทันที', 'ok');
+    const title = btn.closest('.doc-tools').dataset.title; btn.disabled = true; toast('กำลังเตรียมไฟล์ Word…');
+    try { VDocx.save(await docBlob(title), title); toast('ดาวน์โหลดไฟล์ Word แล้ว', 'ok'); }
+    catch (e) { console.error(e); toast('สร้างไฟล์ Word ไม่สำเร็จ ลองโหลดหน้าใหม่แล้วกดอีกครั้ง', 'err'); }
+    btn.disabled = false;
   }
   async function docGdoc(btn) {
-    const title = btn.closest('.doc-tools').dataset.title;
+    const title = btn.closest('.doc-tools').dataset.title; btn.disabled = true; toast('กำลังเตรียมเอกสารสำหรับ Google Docs…');
+    let blob, why = '';
+    try { blob = await docBlob(title, { font: 'Sarabun', scale: .64, embed: false }); } catch (e) { console.error(e); btn.disabled = false; toast('สร้างเอกสารไม่สำเร็จ ลองโหลดหน้าใหม่แล้วกดอีกครั้ง', 'err'); return; }
     if (!DEMO && navigator.onLine) {
-      btn.disabled = true; toast('กำลังสร้าง Google Docs ใน Drive ของท่าน…');
-      try { const d = await api('makeDoc', { title, html: `<html><head><meta charset="utf-8"><style>${DOC_CSS}</style></head><body>${await docHTML(true)}</body></html>` }); btn.disabled = false; window.open(d.url, '_blank', 'noopener'); toast('สร้าง Google Docs แล้ว', 'ok'); return; }
-      catch (e) { btn.disabled = false; toast('สร้างใน Drive ไม่สำเร็จ ใช้วิธีคัดลอกแทน', 'err'); }
+      try {
+        const d = await api('saveDocx', { title, data: await VDocx.b64(blob) }); btn.disabled = false;
+        openSheet('เอกสารอยู่ใน Google Drive แล้ว', `<p style="margin-top:0">บันทึก <b>${esc(d.name)}</b> ไว้ในโฟลเดอร์ “เอกสาร” ส่วนตัวของท่าน มีเนื้อหาครบ เปิดแล้วแก้ไขได้เลย</p>
+          <div class="btns"><a class="btn saf full" href="${esc(d.url)}" target="_blank" rel="noopener">${ic('doc')} เปิดใน Google Docs</a></div>
+          <p class="meta">ต้องเข้าสู่ระบบ Google ด้วยบัญชีเดียวกับที่ติดตั้งระบบ</p>`); return;
+      } catch (e) { if (e.message === 'AUTH') { btn.disabled = false; toast('กรุณาเข้าสู่ระบบใหม่', 'err'); render(); return; } why = /ไม่รู้จักคำสั่ง/.test(e.message) ? 'ระบบหลังบ้านยังเป็นรุ่นเก่า เมื่ออัปเดต Code.gs เป็นรุ่น 4.13 ปุ่มนี้จะส่งเข้า Drive ให้เอง' : e.message === 'NET' ? 'ต่ออินเทอร์เน็ตไม่ได้ในขณะนี้' : 'ส่งเข้า Drive ไม่สำเร็จ: ' + e.message; }
     }
-    const html = await docHTML(false);
-    try { await navigator.clipboard.write([new ClipboardItem({ 'text/html': new Blob([`<style>${DOC_CSS}</style>${html}`], { type: 'text/html' }), 'text/plain': new Blob([cleanDoc($('#docPrev')).innerText], { type: 'text/plain' }) })]); }
-    catch (e) { toast('เบราว์เซอร์นี้คัดลอกไม่ได้ ใช้ปุ่ม Word แทน', 'err'); return; }
-    openSheet('เปิดใน Google Docs', `<ol class="inst"><li>คัดลอกเอกสารไว้ให้แล้ว</li><li>กดปุ่มด้านล่างเพื่อเปิดเอกสารเปล่าใน Google Docs</li><li>คลิกในหน้าเอกสาร แล้วกด <b>Ctrl + V</b> (มือถือ: แตะค้างแล้วเลือก “วาง”)</li><li>แก้ไขต่อ แล้วเลือก ไฟล์ › ดาวน์โหลด เป็น PDF หรือ Word ได้</li></ol>
-      <div class="btns"><a class="btn saf" href="https://docs.new" target="_blank" rel="noopener" data-act="close-sheet">${ic('doc')} เปิด Google Docs ใหม่</a></div>
-      <p class="meta">${DEMO ? 'โหมดสาธิตยังไม่เชื่อม Google Drive · เมื่อเชื่อมแล้ว ปุ่มนี้จะสร้างไฟล์ไว้ในโฟลเดอร์ “เอกสาร” ของ Drive ท่านโดยอัตโนมัติ' : ''}</p>`);
+    btn.disabled = false; VDocx.save(blob, title + ' (Google Docs)');
+    openSheet('เปิดใน Google Docs', `<p style="margin-top:0">ดาวน์โหลดไฟล์ <b>${esc(title)} (Google Docs)</b> ไว้ในเครื่องแล้ว</p><ol class="inst"><li>กดปุ่มด้านล่างเพื่อเปิด Google Drive</li><li>ลากไฟล์จากโฟลเดอร์ “ดาวน์โหลด” ไปวางในหน้า Drive (มือถือ: กด + แล้วเลือก “อัปโหลด”)</li><li>ดับเบิลคลิกไฟล์ จะเปิดใน Google Docs พร้อมเนื้อหาครบ</li></ol>
+      <div class="btns"><a class="btn saf full" href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener">${ic('doc')} เปิด Google Drive</a></div>
+      <p class="meta">${esc(why || (DEMO ? 'โหมดสาธิตยังไม่เชื่อม Google Drive' : ''))}</p>`);
   }
-
-
 
   let calSel = '';
   function dayPanel(d) {
@@ -2185,7 +2165,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
       </section>
       <div class="st-g"><nav class="st-n" aria-label="หัวข้อการตั้งค่า">${nav.map(x => `<a href="#/profile/${x[0]}" class="${x[0] === sec ? 'on' : ''}" ${x[0] === sec ? 'aria-current="page"' : ''}>${ic(x[1])}<span><b>${PF_SEC[x[0]].replace(/^(ข้อมูลและ|การแชร์|การเตือน)(.+)$/, '<span class="nb">$1</span><span class="nb">$2</span>')}</b><small>${x[2]}</small></span></a>`).join('')}</nav>
         <div class="st-p">${{ me: pfMe, data: pfData, share: pfShare, app: pfApp }[sec](pf, set, share)}</div></div>
-      <p class="meta st-ver">วิริยะ ID Plan 4.12</p>`;
+      <p class="meta st-ver">วิริยะ ID Plan 4.13</p>`;
   }
   const stCard = (id, t, d, body) => `<section class="card st" id="${id}"><h2>${t}</h2>${d ? `<p class="st-d">${d}</p>` : ''}${body}</section>`;
   const stRow = (t, d, ctl) => `<div class="st-r"><div class="st-t"><b>${t}</b>${d ? `<span>${d}</span>` : ''}</div>${ctl ? `<div class="st-c">${ctl}</div>` : ''}</div>`;

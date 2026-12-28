@@ -13,7 +13,7 @@
   const sh = s => { if (!s) return ''; const a = String(s).slice(0, 10).split('-').map(Number); return `${a[2]} ${MS[a[1] - 1]} ${String(a[0] + 543).slice(2)}`; };
   const th = s => String(s).replace(/\d/g, d => '๐๑๒๓๔๕๖๗๘๙'[d]);
   const src = document.getElementById('src'), $$ = (s, e) => [...(e || src).querySelectorAll(s)];
-  const from = D ? D.from : '2026-12-15', to = D ? D.to : '2027-05-15';
+  const from = D ? D.from : '2027-01-01', to = D ? D.to : '2027-05-15';
   const ended = !!(D && D.ended), hasPlan = !!plan || !years.length, legacy = !plan || plan.legacy;
 
   document.title = `รูปเล่ม ID Plan ปีการศึกษา ${y}`;

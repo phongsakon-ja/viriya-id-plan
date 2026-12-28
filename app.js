@@ -1,9 +1,10 @@
-/* วิริยะ ID Plan 4.8 — แอปติดตามแผนพัฒนาตนเองรายบุคคล แบบหลายแผนต่อเนื่องหลายปี
+/* วิริยะ ID Plan 4.14 — แอปติดตามแผนพัฒนาตนเองรายบุคคล แบบหลายแผนต่อเนื่องหลายปี
  * โหมดสาธิต (API_URL ว่าง) เก็บข้อมูลใน localStorage • โหมดจริง เรียก Google Apps Script */
 (function () {
   'use strict';
   const LP = window.PLAN, LIB = window.VIRIYA_LIB, CFG = window.VIRIYA_CONFIG || {};
   const DEMO = !CFG.API_URL;
+  const OPEN = !DEMO && CFG.NO_PIN === true; /* ใช้ข้อมูลจริงใน Google Sheets โดยไม่ต้องใส่ PIN (ต้องตั้ง NO_PIN ใน Code.gs ด้วย) */
   const LS = { db: 'viriya-db', out: 'viriya-outbox', tok: 'viriya-token', keys: 'viriya-keys', today: 'viriya-today', dirk: 'viriya-dirk', plans: 'viriya-plans', cur: 'viriya-cur', set: 'viriya-settings' };
   const TABLES = ['taskStatus', 'english', 'weekly', 'quarter', 'ratings', 'meetings', 'exams', 'indlog', 'evidence', 'reflections', 'notes'];
   const LEGACY_ID = 'p2569', ALL_COLOR = '#14336B';
@@ -34,6 +35,11 @@
   const beYear = s => parse(s).getFullYear() + 543;
   const byDate = (a, b) => String(a.date).localeCompare(String(b.date));
   const num = v => Number(v) || 0;
+  /* ลิงก์ของ ผอ. และแบบสะท้อน ไม่ใช้สิทธิ์เจ้าของแผน แม้เปิดแบบไม่ใส่ PIN */
+  const viaLink = () => /^#\/(peer|director\?.*\bk=)/.test(location.hash);
+  const realTok = () => store.get(LS.tok, '');
+  const tok = () => realTok() || (OPEN && !viaLink() ? 'open' : '');
+  let oldGs = false; /* Code.gs ที่ใช้งานอยู่ยังเป็นรุ่นที่ต้องใส่ PIN */
   const has = v => v !== '' && v != null && !isNaN(Number(v));
   const sum = (a, f) => a.reduce((s, x) => s + num(f(x)), 0);
   const fmt = (n, d) => Number(n).toLocaleString('th-TH', { maximumFractionDigits: d == null ? 1 : d });
@@ -49,7 +55,7 @@
       goals: LP.goals.map(g => { const d = (window.PLAN_DETAIL || { goals: {} }).goals[g.id] || {}; return Object.assign({ domain: L.goalDomain[g.id], why: d.why || '', swotRefs: (d.swot || []).join(' '), method: (d.design || []).map(x => x[0] + ': ' + x[1]).join('\n'), benefit: (d.benefit || []).join('\n') }, g); }),
       indicators: LP.indicators.map(i => Object.assign({ series_key: i.id, minPct: L.minPct[i.id], minText: L.minText[i.id] }, i)),
       swot: window.PLAN_DETAIL ? clone(window.PLAN_DETAIL.swot) : null, milestones: clone(LP.milestones), tasks: window.PLAN_TASKS || [], monthTitles: LP.monthTitles.slice(),
-      modules: { english: 1, weekly: 1, quarter: 1, meetings: 1, exams: 0, ratings: 1, peer: 1 }, successPct: 80, approvals: [], revisions: [], v411: 1
+      modules: { english: 1, weekly: 1, quarter: 1, meetings: 1, exams: 0, ratings: 1, peer: 1 }, successPct: 80, approvals: [], revisions: [], v411: 1, v414: 1
     };
   }
   function allPlans() {
@@ -63,6 +69,20 @@
     if (!own.indicators.some(i => i.id === 'i18')) upgrade45(own);
     if (!own.indicators.some(i => i.id === 'i20')) upgrade47(own);
     if (!own.v411) upgrade411(own);
+    if (!own.v414) upgrade414(own);
+  }
+  /* 4.14: เลื่อนวันเริ่มแผนจาก 15 ธ.ค. 2569 เป็น 1 ม.ค. 2570 งานเดือนธันวาคมรวมกับมกราคม (ข้อความที่ผู้ใช้แก้เองไม่ถูกทับ รหัสงานคงเดิม งานที่ติ๊กไว้จึงไม่หาย) */
+  function upgrade414(own) {
+    const nw = legacyPlan(), O = window.PLAN_V413 || {};
+    if (own.start === '2026-12-15') {
+      const at = {}; nw.tasks.forEach((t, i) => (at[t.id] = i));
+      own.start = nw.start;
+      own.tasks = (own.tasks || []).filter(t => !(t.id === 'm0-G3-11' && t.t === O[t.id])).map(t => { const n = nw.tasks.find(x => x.id === t.id); t.m = Math.max(0, num(t.m) - 1); if (n) { if (O[t.id] === t.t) t.t = n.t; if (n.t === t.t) t.w = n.w; } return t; })
+        .sort((a, b) => a.m - b.m || (a.m ? 0 : (at[a.id] == null ? 999 : at[a.id]) - (at[b.id] == null ? 999 : at[b.id])));
+      if ((own.monthTitles || []).length) { const m = own.monthTitles.slice(1); if (m[0] === 'เริ่มเก็บข้อมูล') m[0] = nw.monthTitles[0]; own.monthTitles = m; }
+      if (['approved', 'active'].includes(own.status)) { const v = String(own.version || '1.0').split('.'); own.version = v[0] + '.' + (num(v[1]) + 1); own.revisions = (own.revisions || []).concat([{ ver: own.version, date: todayIso(), reason: 'เลื่อนวันเริ่มแผนให้ตรงกับวันที่เริ่มทำจริง', changes: ['วันเริ่มแผน: 15 ธ.ค. 2569 → 1 ม.ค. 2570', 'งานเดือนธันวาคม 2569 รวมกับเดือนมกราคม 2570'], ack: '' }]); }
+    }
+    own.v414 = 1; savePlans();
   }
   /* 4.11: ใช้เกมกับ ม.1 เท่านั้น ข้อสอบคู่ขนาน และทยอยเขียนรายงาน (แก้เฉพาะข้อความที่ยังตรงกับรุ่นก่อนทุกตัวอักษร) */
   function upgrade411(own) {
@@ -144,7 +164,7 @@
   const isDone = id => { const tw = twinOf(id); return db.taskStatus.some(r => (String(r.id) === String(id) || (tw && r.id === tw)) && (r.done === true || num(r.done) === 1)); };
   function setDone(id, on) { [id, twinOf(id)].filter(Boolean).forEach(x => put('taskStatus', { id: x, done: on ? 1 : 0, done_at: on ? todayIso() : '' }, true)); }
 
-  let P, TASKS = [], GOAL_IDS = [], START, END, NM = 13, TOTAL_WEEKS = 1, curId = null;
+  let P, TASKS = [], GOAL_IDS = [], START, END, NM = 12, TOTAL_WEEKS = 1, curId = null;
   const M = k => !!(P.modules && num(P.modules[k]));
   function defaultPlanId() {
     const rank = { active: 0, approved: 1, proposed: 2, changes: 3, closed: 4, archived: 5, draft: 6 };
@@ -167,12 +187,12 @@
   const monthTitle = i => (P.monthTitles || [])[i] || '';
   const weekNo = d => Math.floor((d - START) / (7 * DAY)) + 1;
   const NQ = () => P.legacy ? 4 : Math.max(1, Math.ceil(NM / 3));
-  const quarterOf = m => P.legacy ? (m <= 3 ? 1 : m <= 6 ? 2 : m <= 9 ? 3 : 4) : Math.min(NQ(), Math.floor(m / 3) + 1);
+  const quarterOf = m => P.legacy ? (m <= 2 ? 1 : m <= 5 ? 2 : m <= 8 ? 3 : 4) : Math.min(NQ(), Math.floor(m / 3) + 1);
   const elapsed = () => Math.max(0, Math.min(1, (today() - START) / (END - START)));
 
   /* ---------- เชื่อมต่อเซิร์ฟเวอร์ ---------- */
   async function api(action, payload) {
-    const body = Object.assign({ action, token: store.get(LS.tok, '') }, payload || {});
+    const body = Object.assign({ action, token: tok() }, payload || {});
     let res;
     try {
       res = await fetch(CFG.API_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(body), redirect: 'follow' });
@@ -181,7 +201,8 @@
       try { res = await fetch(CFG.API_URL + '?' + new URLSearchParams({ action, k: body.k })); } catch (e2) { throw new Error('NET'); }
     }
     let j; try { j = await res.json(); } catch (e) { throw new Error('เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง'); }
-    if (!j.ok) { if (j.error === 'AUTH') store.del(LS.tok); throw new Error(j.error || 'เกิดข้อผิดพลาด'); }
+    if (!j.ok) { if (j.error === 'AUTH') { const had = realTok(); store.del(LS.tok); if (OPEN && had && body.token === had && !viaLink()) return api(action, Object.assign({}, payload, { token: 'open' })); if (OPEN && !viaLink()) oldGs = true; } throw new Error(j.error || 'เกิดข้อผิดพลาด'); }
+    if (body.token === 'open' && action !== 'login') oldGs = false;
     return j.data;
   }
   const BUSY = /มากเกินไป|ตอบกลับไม่ถูกต้อง|lock|timed? ?out|หมดเวลา/i;
@@ -261,7 +282,7 @@
     const r = route();
     if (r.name === 'peer') return;
     try {
-      if (r.name === 'director' && !store.get(LS.tok)) {
+      if (r.name === 'director' && !tok()) {
         const k = r.q.get('k') || store.get(LS.dirk, '');
         if (!k) return;
         store.set(LS.dirk, k); setSync('busy');
@@ -271,7 +292,7 @@
         PLANS = [mergeMeta(Object.assign(base.legacy ? legacyPlan() : {}, base), d.plan || {})];
         FULL = Object.assign(emptyDb(), d.data); window.DIR_CLOSED = !!d.closed; upgradeLegacy(); bindPlan(d.plan_id, true);
       } else {
-        if (!store.get(LS.tok)) return;
+        if (!tok()) return;
         setSync('busy'); await flush();
         const d = await api('getAll');
         /* เชื่อมครั้งแรก: เก็บข้อมูลโหมดสาธิตไว้ก่อน ไม่ให้ข้อมูลจากเซิร์ฟเวอร์ทับหาย */
@@ -282,6 +303,8 @@
         delete d._plans; delete d._settings;
         FULL = Object.assign(emptyDb(), d); saveDb();
         mergeServerPlans(rows); bindPlan(store.get(LS.cur, curId));
+        const lg = (rows || []).find(x => x.id === LEGACY_ID), my = PLANS.find(x => x.id === LEGACY_ID);
+        if (lg && lg.def && my && my.v414 && !lg.def.v414 && !['closed', 'archived'].includes(my.status)) savePlan(planById(LEGACY_ID)); /* ส่งแผนที่เลื่อนวันเริ่มแล้วขึ้น Sheets */
       }
       setSync('ok'); render();
     } catch (e) {
@@ -292,7 +315,7 @@
   function setSync(s) {
     const el = $('#sync'); if (!el) return;
     const t = new Date().toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit' });
-    const m = { demo: ['demo', 'โหมดสาธิต'], busy: ['', 'กำลังซิงก์…'], ok: ['ok', 'ซิงก์แล้ว ' + t], off: ['err', outbox.length ? `ออฟไลน์ · รอส่ง ${outbox.length}` : 'ออฟไลน์'], auth: ['err', 'กรุณาเข้าสู่ระบบ'] }[s];
+    const m = { demo: ['demo', 'โหมดสาธิต'], busy: ['', 'กำลังซิงก์…'], ok: ['ok', 'ซิงก์แล้ว ' + t], off: ['err', outbox.length ? `ออฟไลน์ · รอส่ง ${outbox.length}` : 'ออฟไลน์'], auth: ['err', OPEN ? 'ยังไม่บันทึกลง Sheets' : 'กรุณาเข้าสู่ระบบ'] }[s];
     el.className = 'sync ' + m[0]; el.innerHTML = ic('cloud') + '<span>' + m[1] + '</span>';
   }
   window.addEventListener('online', flush);
@@ -518,6 +541,7 @@
   const empty = (icon, text) => `<div class="empty">${ic(icon)}<div>${text}</div></div>`;
   /* แถบในหน้า: เฉพาะเรื่องที่ต้องลงมือ (ผอ. ขอให้แก้ / ครบกำหนดปิดแผน) เรื่องแจ้งให้ทราบอยู่ในปุ่มกระดิ่ง */
   function planBanner() { const h = planNotice(); return h.includes('warnb') ? h : ''; }
+  const gsBanner = () => oldGs ? `<div class="banner warnb">${ic('cloud')}<span><b>ข้อมูลยังไม่ลง Google Sheets</b> ต้องวาง Code.gs รุ่น 4.14 ใน Apps Script แล้วทำให้ใช้งานได้เป็น “เวอร์ชันใหม่” ก่อน${outbox.length ? ` ตอนนี้เก็บไว้ในเครื่องนี้ ${outbox.length} รายการ และจะส่งให้เอง` : ''}</span></div>` : '';
   function planNotice() {
     const s = pst(P), lc = lastChange(P), la = lastApproval(P);
     if (s === 'proposed') return `<div class="banner">${ic('doc')}<span>“${planName(P)}” รอผู้อำนวยการอนุมัติ · บันทึกความก้าวหน้าได้ตามปกติ — <a href="#/memo/${P.id}">พิมพ์บันทึกข้อความ</a></span></div>`;
@@ -529,11 +553,11 @@
   }
   function taskItem(t, showMonth) {
     const d = isDone(t.id);
-    return `<li><label><input type="checkbox" data-task="${esc(t.id)}" ${d ? 'checked' : ''}><span>${tag(t.g)} ${t.d ? '<b>ผลงาน:</b> ' : ''}${esc(t.t)}${t.w && !t.d ? ` <em class="dl">${esc(t.w)}</em>` : ''}${showMonth ? ` <em class="dl">${monthLabel(t.m)}</em>` : ''}</span></label></li>`;
+    return `<li class="hi"><button type="button" class="ti-q" data-act="taskinfo" data-id="${esc(t.id)}" aria-label="คำอธิบาย: ${esc(t.t)}">?</button><label><input type="checkbox" data-task="${esc(t.id)}" ${d ? 'checked' : ''}><span>${tag(t.g)} ${t.d ? '<b>ผลงาน:</b> ' : ''}${esc(t.t)}${t.w && !t.d ? ` <em class="dl">${esc(t.w)}</em>` : ''}${showMonth ? ` <em class="dl">${monthLabel(t.m)}</em>` : ''}</span></label></li>`;
   }
   function msItem(m) {
     const d = isDone(m.id), late = !d && parse(m.date) < today();
-    return `<li><label><input type="checkbox" data-task="${esc(m.id)}" data-ms="1" ${d ? 'checked' : ''}><span>${tag(m.goal)} ★ ${esc(m.title)} <em class="dl" style="${late ? 'color:var(--danger)' : ''}">${late ? 'เลยกำหนด ' : 'กำหนด '}${thDate(m.date)}</em></span></label></li>`;
+    return `<li class="hi"><button type="button" class="ti-q" data-act="taskinfo" data-id="${esc(m.id)}" aria-label="คำอธิบาย: ${esc(m.title)}">?</button><label><input type="checkbox" data-task="${esc(m.id)}" data-ms="1" ${d ? 'checked' : ''}><span>${tag(m.goal)} ★ ${esc(m.title)} <em class="dl" style="${late ? 'color:var(--danger)' : ''}">${late ? 'เลยกำหนด ' : 'กำหนด '}${thDate(m.date)}</em></span></label></li>`;
   }
   function noteCard(n, owner) {
     return `<div class="list-item"><div style="flex:1">${n.kind === 'ack' ? '<span class="chip st-ok">✓ รับทราบ</span> ' : ''}${n.text ? '“' + esc(n.text) + '”' : ''}
@@ -884,7 +908,7 @@
           <div class="kpis"><div><b>${st.days}<small>/200</small></b><span>วันที่มีภาพ</span></div><div><b>${fmt(st.les, 0)}<small>/400</small></b><span>ด่านที่มีภาพ</span></div><div><b>${all.days - st.days}</b><span>วันที่รอภาพ</span></div></div>
           ${duoCal()}<div class="btns"><a class="btn" href="#/log/quick">${ic('up')}ส่งด่านวันนี้</a>${st.days ? '<a class="btn sec" href="#/evidence/duo">ดูภาพทั้งหมด</a>' : ''}</div></section>
         <section class="card gsec duo"><h2 class="h2 gh">Duolingo Score เทียบคะแนนตั้งต้น <span class="r">${now == null ? 'ยังไม่บันทึก' : `ตอนนี้ ${fmt(now, 0)} · ${duoStage(now)}`}</span></h2>
-          <div class="steps"><div class="${b0 == null ? 'nx' : 'ok'}"><b>${b0 == null ? '1' : '✓'}</b>${b0 == null ? 'ตั้งต้น' : 'ตั้งต้น ' + fmt(b0, 0)}<br>ธ.ค. 69</div>${ck.map((x, i) => `<div class="${i < at ? 'ok' : i === at && b0 != null ? 'nx' : ''}"><b>${i < at ? '✓' : i + 2}</b>${b0 == null ? 'เพิ่ม ' + x[0] : fmt(b0 + x[0], 0) + ` (+${x[0]})`}<br>${x[1]}</div>`).join('')}</div>
+          <div class="steps"><div class="${b0 == null ? 'nx' : 'ok'}"><b>${b0 == null ? '1' : '✓'}</b>${b0 == null ? 'ตั้งต้น' : 'ตั้งต้น ' + fmt(b0, 0)}<br>ม.ค. 70</div>${ck.map((x, i) => `<div class="${i < at ? 'ok' : i === at && b0 != null ? 'nx' : ''}"><b>${i < at ? '✓' : i + 2}</b>${b0 == null ? 'เพิ่ม ' + x[0] : fmt(b0 + x[0], 0) + ` (+${x[0]})`}<br>${x[1]}</div>`).join('')}</div>
           <p class="meta">Score บอกความก้าวหน้าในบทเรียนของ Duolingo ไม่ใช่ใบรับรองระดับภาษา</p>
           <div class="btns"><a class="btn sec sm" href="#/log/quick">${ic('pen')}บันทึก Score</a></div></section>`;
       long = `<section class="card gsec"><h2 class="h2 gh">แผนระยะยาว 3 ปี</h2>${tb(['ปี', 'ช่วงเวลา', 'เน้นเรื่อง', 'วิธีเรียน', 'หลักฐาน'], info.years || [])}</section>
@@ -897,7 +921,7 @@
         <div class="steps">${dst.map((x, i) => `<div class="${i < at ? 'ok' : i === at ? 'nx' : ''}"><b>${i < at ? '✓' : i + 1}</b>${x[1]}<br>${x[2]}</div>`).join('')}</div>
         <p class="meta">${dl.length ? `บันทึกล่าสุด ${thDate(dl[dl.length - 1].date)}${dl[dl.length - 1].note ? ' · ' + esc(dl[dl.length - 1].note) : ''} · ` : ''}จุดตรวจ: 10 ภายใน มี.ค. · 20 ภายใน มิ.ย. · 30 ภายใน ธ.ค. 70 · Score บอกความก้าวหน้าในบทเรียน จึงใช้ EF SET ยืนยันระดับจริง</p>
         <div class="btns"><a class="btn sec sm" href="#/log/quick">${ic('pen')}บันทึก Score</a></div></section>` : ''}
-        <div class="cols"><section class="card gsec"><h2 class="h2 gh">เส้นทางระดับ CEFR (EF SET)</h2><div class="steps">${step('เริ่มต้น', 0, 'ธ.ค. 69')}${step('เป้า A1', 1, 'มิ.ย. 70')}${step('เป้า A2', 2, 'ธ.ค. 70')}</div>
+        <div class="cols"><section class="card gsec"><h2 class="h2 gh">เส้นทางระดับ CEFR (EF SET)</h2><div class="steps">${step('เริ่มต้น', 0, 'ม.ค. 70')}${step('เป้า A1', 1, 'มิ.ย. 70')}${step('เป้า A2', 2, 'ธ.ค. 70')}</div>
         <p class="meta">ผลล่าสุด: ${ex ? esc(ex.level) + ' · คะแนน ' + esc(ex.score) + ' · ' + thDate(ex.date) : 'ยังไม่บันทึกผลสอบ'}</p></section>
         <section class="card gsec"><h2 class="h2 gh">ชั่วโมงสะสมเทียบเส้นเป้าหมาย</h2>${cumulativeChart()}<p class="meta">ฝึกต่อเนื่อง <b>${streak()}</b> วัน</p></section></div>`;
     }
@@ -965,9 +989,9 @@
     if (!w.goal) info.push(`<span class="gname"><i></i>${esc(it.g === 'ALL' ? 'ทุกเรื่อง' : goalOf(it.g).name)}</span>`);
     if (it.due !== w.due) info.push(`<span class="when">${whenText(s)} · ${thDate(it.due)}</span>`);
     if (it.ev) info.push(s.dn && s.ev ? '<span class="evt ok">✓ มีหลักฐาน</span>' : s.dn ? '<span class="evt wt">รอหลักฐาน</span>' : '<span class="evt">ต้องแนบหลักฐาน</span>');
-    return `<li class="si ${s.dn ? 'dn' : s.lane === 'late' ? 'lt' : ''}" style="${gvars(it.g)}">
+    return `<li class="si ${s.dn ? 'dn' : s.lane === 'late' ? 'lt' : ''}" style="${gvars(it.g)}" data-act="taskinfo" data-id="${esc(it.id)}">
       <label class="si-ck"><input type="checkbox" data-task="${esc(it.id)}" ${isMs ? 'data-ms="1"' : ''} ${s.dn ? 'checked' : ''}><span class="sr">ทำเสร็จ: ${esc(it.title)}</span></label>
-      <div class="si-b"><div class="si-t">${isMs ? '<b class="star">★</b>' : ''}${esc(it.title)}</div>${info.length ? `<div class="si-m">${info.join('')}</div>` : ''}</div>
+      <button type="button" class="si-b"><span class="si-t">${isMs ? '<b class="star">★</b>' : ''}${esc(it.title)}</span><span class="si-m">${info.join('')}<span class="si-i">ดูคำอธิบาย</span></span></button>
       ${it.ev && !(s.dn && s.ev) ? `<button class="btn sm ${isMs ? 'saf' : 'sec'}" data-act="sendtask" data-id="${esc(it.id)}">${ic(s.dn ? 'up' : 'send')}${s.dn ? 'แนบหลักฐาน' : 'ส่งงาน'}</button>` : ''}
     </li>`;
   }
@@ -992,7 +1016,7 @@
       mission = `<section class="mission ms-${s.lane}" style="${gvars(top.g)}" aria-label="ภารกิจตอนนี้">
         <div class="mi-main">${gIconImg(g) || `<span class="mi-ic">${ic(goalIcon(g))}</span>`}
           <div class="mi-t"><div class="mi-k"><span class="mi-tag">ภารกิจตอนนี้</span><span class="mi-lane">${whenText(s)}</span></div><h2>${top.k === 'ms' ? '★ ' : ''}${esc(top.title)}</h2><div class="mi-m">${esc(top.g === 'ALL' ? 'ทุกเรื่อง' : goalOf(top.g).name)} · กำหนด ${thFull(top.due)}</div></div></div>
-        <div class="mi-act">${top.ev ? `<button class="btn saf" data-act="sendtask" data-id="${esc(top.id)}">${ic('send')}ส่งงานนี้</button>` : `<button class="btn saf" data-act="donetask" data-id="${esc(top.id)}">${ic('check')}ทำเสร็จแล้ว</button>`}
+        <div class="mi-act">${top.ev ? `<button class="btn saf" data-act="sendtask" data-id="${esc(top.id)}">${ic('send')}ส่งงานนี้</button>` : `<button class="btn saf" data-act="donetask" data-id="${esc(top.id)}">${ic('check')}ทำเสร็จแล้ว</button>`}<button class="btn mi-q" data-act="taskinfo" data-id="${esc(top.id)}">ดูคำอธิบาย</button>
           <span class="meta">${rest ? `ต่อจากนี้เหลืออีก ${rest} งาน` : 'งานสุดท้ายของเดือนนี้'}</span></div></section>`;
     } else mission = `<section class="mission ms-clear"><div class="mi-main"><span class="mi-ic">${ic('check')}</span><div class="mi-t"><h2>ไม่มีงานค้างในเดือนนี้</h2><div class="mi-m">${monthAll.length ? 'ส่งครบทุกงานแล้ว อนุโมทนา' : 'เดือนนี้ไม่มีงานตามแผน'}</div></div></div></section>`;
     /* งานที่ขึ้นเป็นภารกิจแล้ว ไม่แสดงซ้ำในรายการ */
@@ -1008,7 +1032,7 @@
     const mAll = every.filter(inMonth), row = (g, name) => { const ls = g ? mAll.filter(x => x.g === g) : mAll, d = ls.filter(x => isDone(x.id)).length; return `<a href="#/submit/${m}${gq(g)}" class="${gf === g ? 'on' : ''}" ${gf === g ? 'aria-current="true"' : ''} style="${gvars(g || 'ALL')}"><i></i><span>${esc(name)}</span><b>${d}/${ls.length}</b><em><u style="width:${ls.length ? d / ls.length * 100 : 0}%"></u></em></a>`; };
     const rail = `<aside class="sx-r card"><div class="sub-prog"><div class="sx-ring" style="--p:${pct}"><span><b>${pct}%</b></span></div><div><b>${monthDone}/${monthAll.length}</b> งานที่ทำแล้ว<br><b>${evD}/${evN}</b> มีหลักฐาน</div></div>
       <div class="gfl5" aria-label="กรองตามเรื่อง">${row('', 'ทุกเรื่อง')}${P.goals.map(g => row(g.id, g.name)).join('')}</div>
-      <p class="meta sx-tip">ติ๊กช่องเมื่อทำเสร็จ งานที่ “ต้องแนบหลักฐาน” ให้กดส่งงาน</p></aside>`;
+      <p class="meta sx-tip">ทำเสร็จแล้วให้ติ๊กช่องด้านหน้า ไม่แน่ใจว่าต้องทำอะไร ให้แตะชื่องานเพื่ออ่านคำอธิบาย</p></aside>`;
     return `${planBanner()}
       <div class="page-head sx-h"><div><h1 class="h1">ส่งงาน</h1><p class="lead">เดือนที่ ${m + 1} · ${monthLabel(m)}${monthTitle(m) ? ' — ' + esc(monthTitle(m)) : ''}</p></div>${!viewingCur ? `<a class="btn sec sm" href="#/submit${gq(gf)}">กลับเดือนปัจจุบัน</a>` : ''}</div>
       ${strip}
@@ -1018,6 +1042,16 @@
       ${monthLane}
       ${L.done.length ? `<details class="lane lane-done"><summary class="lane-h"><i aria-hidden="true"></i>ทำแล้ว<span class="n">${L.done.length}</span><small>${L.done.some(x => x.ev && !confirmed(x)) ? `รอแนบหลักฐาน ${L.done.filter(x => x.ev && !confirmed(x)).length} งาน · แตะเพื่อดู` : 'แตะเพื่อดู'}</small></summary><ul class="si-list">${L.done.map(x => subItem(x)).join('')}</ul></details>` : ''}
       </div></div>`;
+  }
+  /* กล่องคำอธิบายงาน: เปิดเมื่อแตะกรอบงาน (ช่องติ๊กยังทำงานตามเดิม) */
+  function infoSheet(id) {
+    const it = workItems().find(x => String(x.id) === String(id)); if (!it) return;
+    const g = it.g === 'ALL' ? GOAL_IDS[0] : it.g, s = itemState(it), h = window.VHelp && window.VHelp(P.legacy ? it.id : '', it.title);
+    const sec = (t, b) => `<section><h3>${t}</h3>${b}</section>`;
+    openSheet('คำอธิบายงาน', `<div class="send-h" style="${gvars(it.g)}">${gIconImg(g) || `<span class="mi-ic">${ic(goalIcon(g))}</span>`}<div><b>${it.k === 'ms' ? '★ ' : ''}${esc(it.title)}</b><div class="meta">${esc(it.g === 'ALL' ? 'ทุกเรื่อง' : goalOf(it.g).name)} · ${it.x.w && !it.x.d ? 'ช่วง ' + esc(it.x.w) : 'กำหนด ' + thDate(it.due)} · ${whenText(s)}</div></div></div>
+      <div class="ti-b" tabindex="-1" style="${gvars(it.g)}">${h ? sec('งานนี้คืออะไร', `<p>${esc(h.what)}</p>`) + sec('ทำไปทำไม', `<p>${esc(h.why)}</p>`) + sec('ทำอย่างไร', `<ol>${h.steps.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`) + sec('แบบไหนถือว่าเสร็จ', `<p>${esc(h.done)}</p>`) + (it.ev ? sec('หลักฐานที่ใช้ได้', `<p>${esc(h.ev || 'ภาพถ่ายหรือไฟล์ผลงานของงานนี้')}</p>`) : '') + (h.terms.length ? sec('ศัพท์ที่ควรรู้', `<dl>${h.terms.map(x => `<div><dt>${esc(x[0])}</dt><dd>${esc(x[1])}</dd></div>`).join('')}</dl>`) : '')
+        : sec('งานนี้เพิ่มเองในแผน', `<p>ยังไม่มีคำอธิบายสำเร็จรูป ดูเป้าหมายและวิธีพัฒนาได้ที่หน้า “4 เรื่องที่พัฒนา”</p>`)}</div>
+      <div class="btns ti-a">${s.dn && (!it.ev || s.ev) ? `<span class="ok3">✓ ${it.ev ? 'ส่งแล้ว มีหลักฐาน' : 'ทำเสร็จแล้ว'}</span><button class="btn sec" data-act="close-sheet">ปิด</button>` : it.ev ? `<button class="btn saf" data-act="sendtask" data-id="${esc(it.id)}">${ic('send')}${s.dn ? 'แนบหลักฐาน' : 'ส่งงานนี้'}</button><button class="btn sec" data-act="close-sheet">ปิด</button>` : `<button class="btn saf" data-act="donetask" data-id="${esc(it.id)}">${ic('check')}ทำเสร็จแล้ว</button><button class="btn sec" data-act="close-sheet">ปิด</button>`}</div>`);
   }
   /* เรื่องวิจัยในชั้นเรียนมักมีชื่อ ใบหน้า หรือคะแนนนักเรียน จึงตั้งหลักฐานเป็นส่วนตัวไว้ก่อน */
   const privG = g => !!P.legacy && g === 'G1';
@@ -1148,7 +1182,7 @@
         openSheet('เอกสารอยู่ใน Google Drive แล้ว', `<p style="margin-top:0">บันทึก <b>${esc(d.name)}</b> ไว้ในโฟลเดอร์ “เอกสาร” ส่วนตัวของท่าน มีเนื้อหาครบ เปิดแล้วแก้ไขได้เลย</p>
           <div class="btns"><a class="btn saf full" href="${esc(d.url)}" target="_blank" rel="noopener">${ic('doc')} เปิดใน Google Docs</a></div>
           <p class="meta">ต้องเข้าสู่ระบบ Google ด้วยบัญชีเดียวกับที่ติดตั้งระบบ</p>`); return;
-      } catch (e) { if (e.message === 'AUTH') { btn.disabled = false; toast('กรุณาเข้าสู่ระบบใหม่', 'err'); render(); return; } why = /ไม่รู้จักคำสั่ง/.test(e.message) ? 'ระบบหลังบ้านยังเป็นรุ่นเก่า เมื่ออัปเดต Code.gs เป็นรุ่น 4.13 ปุ่มนี้จะส่งเข้า Drive ให้เอง' : e.message === 'NET' ? 'ต่ออินเทอร์เน็ตไม่ได้ในขณะนี้' : 'ส่งเข้า Drive ไม่สำเร็จ: ' + e.message; }
+      } catch (e) { if (e.message === 'AUTH') { btn.disabled = false; toast('กรุณาเข้าสู่ระบบใหม่', 'err'); render(); return; } why = /ไม่รู้จักคำสั่ง/.test(e.message) ? 'ระบบหลังบ้านยังเป็นรุ่นเก่า เมื่ออัปเดต Code.gs เป็นรุ่น 4.14 ปุ่มนี้จะส่งเข้า Drive ให้เอง' : e.message === 'NET' ? 'ต่ออินเทอร์เน็ตไม่ได้ในขณะนี้' : 'ส่งเข้า Drive ไม่สำเร็จ: ' + e.message; }
     }
     btn.disabled = false; VDocx.save(blob, title + ' (Google Docs)');
     openSheet('เปิดใน Google Docs', `<p style="margin-top:0">ดาวน์โหลดไฟล์ <b>${esc(title)} (Google Docs)</b> ไว้ในเครื่องแล้ว</p><ol class="inst"><li>กดปุ่มด้านล่างเพื่อเปิด Google Drive</li><li>ลากไฟล์จากโฟลเดอร์ “ดาวน์โหลด” ไปวางในหน้า Drive (มือถือ: กด + แล้วเลือก “อัปโหลด”)</li><li>ดับเบิลคลิกไฟล์ จะเปิดใน Google Docs พร้อมเนื้อหาครบ</li></ol>
@@ -1295,7 +1329,7 @@
         <div class="btns"><button class="btn saf">${ic('check')} บันทึกการประชุม</button></div></form></section>
         <section class="card"><h2 class="h2">ประวัติการนำประชุม <span class="r">${db.meetings.length} ครั้ง</span></h2>${db.meetings.length ? db.meetings.slice().sort(byDate).reverse().map(x => `<div class="list-item"><div><b>ครั้งที่ ${esc(x.no)}</b> · ${thDate(x.date)} — ${esc(x.topic)}<div class="meta">ความมั่นใจ ${esc(x.confidence)}/5</div></div>${delBtn('meetings', x.id)}</div>`).join('') : empty('users', 'ยังไม่มีบันทึกการประชุม')}</section>`;
     } else if (tab === 'exam') {
-      body = `<section class="card form"><h2 class="h2">บันทึกผลสอบวัดระดับภาษา</h2><p class="meta">${P.legacy ? 'สอบ 3 ครั้ง: ธ.ค. 69 (ตั้งต้น) • มิ.ย. 70 (เป้า A1) • ธ.ค. 70 (เป้า A2) — ' : ''}แนบภาพผลสอบไว้ด้วย จึงจะนับเป็นความก้าวหน้า</p>
+      body = `<section class="card form"><h2 class="h2">บันทึกผลสอบวัดระดับภาษา</h2><p class="meta">${P.legacy ? 'สอบ 3 ครั้ง: ม.ค. 70 (ตั้งต้น) • มิ.ย. 70 (เป้า A1) • ธ.ค. 70 (เป้า A2) — ' : ''}แนบภาพผลสอบไว้ด้วย จึงจะนับเป็นความก้าวหน้า</p>
         <form data-form="exam"><div class="row2"><div><label for="x1">วันที่สอบ</label><input id="x1" type="date" name="date" value="${t}" required></div><div><label for="x2">คะแนน</label><input id="x2" type="number" name="score" min="0" max="999" inputmode="numeric" required></div></div>
         <div class="row2"><div><label for="x3">ระดับ CEFR</label><select id="x3" name="level">${LP.cefr.map(c => `<option>${c}</option>`).join('')}</select></div><div><label for="x4">ชื่อการสอบ</label><input id="x4" name="test" value="EF SET" maxlength="40"></div></div>
         ${fileIn('x5', 'ภาพหรือไฟล์ผลสอบ')}
@@ -1342,7 +1376,7 @@
   }
   function evView(id) {
     const e = evList().find(x => String(x.id) === String(id)); if (!e) return;
-    if (isPriv(e) && !(DEMO || store.get(LS.tok))) return;
+    if (isPriv(e) && !(DEMO || tok())) return;
     const ind = P.indicators.find(i => i.id === e.ind), g = goalOf(e.goal);
     openSheet(e.title, `<div class="evv">${e.thumb ? `<img src="${esc(e.thumb)}" alt="${esc(e.title)}" referrerpolicy="no-referrer">` : e.type === 'video' ? vidPlayer(e, 'วิดีโอรายงาน') : `<div class="evv-no">${ic('doc')}</div>`}
       ${e.sample ? '<p class="evv-n">หลักฐานตัวอย่าง: ชื่อ ตัวเลข และภาพสมมติขึ้นเพื่อให้เห็นรูปแบบ ไม่ใช่ผลงานจริง</p>' : ''}
@@ -1809,7 +1843,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
       <p class="meta">จุดส่งงานสำคัญ ${p.milestones.length} รายการ · งานรายเดือน ${(p.tasks || []).length} งาน · ระยะเวลา ${monthsSpan(p.start, p.end)} เดือน (${thDate(p.start)} – ${thDate(p.end)})</p>`;
   }
   function vDirector(r) {
-    const owner = DEMO || !!store.get(LS.tok);
+    const owner = DEMO || !!tok();
     if (!DEMO && !owner && !(r.q.get('k') || store.get(LS.dirk, ''))) return `<div class="login card">${ic('lock')}<h1 class="h1">ลิงก์ไม่ถูกต้อง</h1><p class="meta">กรุณาเปิดจากลิงก์ที่เจ้าของแผนส่งให้</p></div>`;
     const notes = db.notes.slice().sort(byDate).reverse(), ov = overall(), s = pst(P);
     const pendRev = (P.revisions || []).filter(v => !v.ack);
@@ -1945,7 +1979,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
   }
   function vMemo(r) {
     const p = planById(r.arg) || P;
-    const sg = signedOf(p), s = pst(p), own = DEMO || !!store.get(LS.tok);
+    const sg = signedOf(p), s = pst(p), own = DEMO || !!tok();
     const bar = !own || !['proposed', 'approved', 'active'].includes(s) ? '' : sg ? `<div class="sg3 ok">${ic('check')}<div><b>อนุมัติแล้วโดย ${esc(sg.name)}</b><span class="meta">${thFull(sg.date)}${sg.no ? ` · เลขที่ ${esc(sg.no)}` : ''} · แนบบันทึกที่ลงนามแล้ว</span></div><button class="btn sec sm" data-act="evview" data-id="${esc(sg.ev)}">ดูหลักฐาน</button></div>`
       : `<div class="sg3">${ic('doc')}<div><b>ผอ. ลงนามแล้วหรือยัง?</b><span class="meta">หลักฐานการอนุมัติคือบันทึกข้อความที่ลงนามจริง ถ่ายภาพหรือสแกนแล้วแนบที่นี่${simApproved(p) ? ' · สถานะอนุมัติตอนนี้เป็นการจำลองในโหมดสาธิต' : ''}</span></div><button class="btn saf sm" data-act="signadd" data-id="${p.id}">${ic('up')}แนบบันทึกที่ลงนาม</button></div>`;
     return bar + docView('บันทึกข้อความขออนุมัติแผน', `${esc(p.title)} · แบบบันทึกข้อความราชการ · เว้นเลขที่หนังสือไว้ให้งานสารบรรณ`, docKey('memo', p.id), memoHTML(p), `<a class="btn sec" href="#/plans">← จัดการแผน</a>`);
@@ -2165,7 +2199,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
       </section>
       <div class="st-g"><nav class="st-n" aria-label="หัวข้อการตั้งค่า">${nav.map(x => `<a href="#/profile/${x[0]}" class="${x[0] === sec ? 'on' : ''}" ${x[0] === sec ? 'aria-current="page"' : ''}>${ic(x[1])}<span><b>${PF_SEC[x[0]].replace(/^(ข้อมูลและ|การแชร์|การเตือน)(.+)$/, '<span class="nb">$1</span><span class="nb">$2</span>')}</b><small>${x[2]}</small></span></a>`).join('')}</nav>
         <div class="st-p">${{ me: pfMe, data: pfData, share: pfShare, app: pfApp }[sec](pf, set, share)}</div></div>
-      <p class="meta st-ver">วิริยะ ID Plan 4.13</p>`;
+      <p class="meta st-ver">วิริยะ ID Plan 4.14</p>`;
   }
   const stCard = (id, t, d, body) => `<section class="card st" id="${id}"><h2>${t}</h2>${d ? `<p class="st-d">${d}</p>` : ''}${body}</section>`;
   const stRow = (t, d, ctl) => `<div class="st-r"><div class="st-t"><b>${t}</b>${d ? `<span>${d}</span>` : ''}</div>${ctl ? `<div class="st-c">${ctl}</div>` : ''}</div>`;
@@ -2179,7 +2213,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
   function pfShare(pf, set, share) {
     const link = (t, d, u) => stRow(t, d + (u ? `<code>${esc(u)}</code>` : '<code>ซิงก์ข้อมูลก่อนเพื่อรับลิงก์</code>'), u ? `<button class="btn sec" data-act="copy" data-url="${esc(u)}">${ic('link')}คัดลอก</button>` : '');
     return stCard('share', 'การติดตามของผู้อำนวยการ', '', stRow('เปิดลิงก์ติดตามความก้าวหน้า', share ? 'เปิดอยู่ ผอ. เปิดดูได้ตลอดเวลา แต่แก้ไขไม่ได้' : 'ปิดอยู่ ผอ. เห็นเฉพาะตอนแผน “รออนุมัติ”', stSw('dirshare', share, 'เปิดลิงก์ติดตามความก้าวหน้า')) + `<details class="st-m"><summary>ผอ. ทำอะไรได้บ้าง</summary><ul class="ul-s"><li>อนุมัติหรือส่งกลับแผนที่ท่านเสนอ กดรับทราบ และเขียนความเห็น</li><li>แก้แผน งาน หรือข้อมูลของท่านไม่ได้</li><li>หลักฐานส่วนตัว เห็นเพียงว่ามี ไม่เห็นชื่อและไฟล์</li></ul></details>`)
-      + stCard('pf-links', 'ลิงก์สำหรับผู้อื่น', DEMO ? 'โหมดสาธิต: ลิงก์เปิดได้เฉพาะในเครื่องนี้ ยังส่งให้ผู้อื่นไม่ได้' : 'ผู้ที่มีลิงก์เปิดได้โดยไม่ต้องใส่ PIN จึงควรส่งให้เจ้าตัวเท่านั้น', link('ลิงก์ผู้บริหาร', 'ให้ ผอ. อ่านแผนและให้ความเห็น', directorLink(P)) + (M('peer') ? link('ลิงก์แบบสะท้อนการนำ', 'ให้ผู้ร่วมประชุมอย่างน้อย 5 คนตอบทุกไตรมาส ไม่ระบุชื่อ', peerLink(P)) : ''));
+      + stCard('pf-links', 'ลิงก์สำหรับผู้อื่น', DEMO ? 'โหมดสาธิต: ลิงก์เปิดได้เฉพาะในเครื่องนี้ ยังส่งให้ผู้อื่นไม่ได้' : 'ผู้ที่มีลิงก์เปิดได้ทันที จึงควรส่งให้เจ้าตัวเท่านั้น', OPEN && !realTok() ? `<p class="st-d">ลิงก์ของ ผอ. ใช้อนุมัติแผนได้ จึงซ่อนไว้ ใส่ PIN ที่ตั้งตอนติดตั้งเพื่อดูลิงก์ (ส่วนอื่นของแอปไม่ต้องใส่)</p><form class="form st-u" data-form="login"><label for="pin">PIN 6 หลัก</label><div><input id="pin" name="pin" type="password" inputmode="numeric" pattern="\\d{6}" maxlength="6" autocomplete="current-password" required><button class="btn saf">${ic('lock')}แสดงลิงก์</button></div></form>` : link('ลิงก์ผู้บริหาร', 'ให้ ผอ. อ่านแผนและให้ความเห็น', directorLink(P)) + (M('peer') ? link('ลิงก์แบบสะท้อนการนำ', 'ให้ผู้ร่วมประชุมอย่างน้อย 5 คนตอบทุกไตรมาส ไม่ระบุชื่อ', peerLink(P)) : ''));
   }
   function pfApp(pf, set) {
     return stCard('pf-app', 'การเตือน', '', stRow('ในแอป', 'ที่ปุ่มกระดิ่ง เมื่อจุดส่งงานใกล้ถึงใน 7 วันหรือเลยกำหนด และเมื่อแผนใกล้สิ้นสุด', '<span class="st-yes">เปิดเสมอ</span>') + stRow('ทางอีเมล', DEMO ? 'ใช้ได้เมื่อเชื่อม Google Sheets แล้ว' : 'ส่งถึงบัญชี Google ของท่านราว 07.00 น. เฉพาะวันที่มีเรื่องต้องเตือน', DEMO ? '<span class="st-off">ยังใช้ไม่ได้</span>' : stSw('remind', set.remind !== 'off', 'เตือนทางอีเมล')))
@@ -2188,7 +2222,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
   function pfData() {
     const sim = store.get(LS.today, ''), bk = store.get('viriya-lastbk', null), L = !DEMO && store.get(LOCAL, null);
     const head = (k, t, d) => `<div class="st-h ${k}"><i></i><div><b>${t}</b><span>${d}</span></div></div>`;
-    const bkup = stCard('pf-bk', 'สำรองข้อมูล', '', stRow('บันทึกเป็นไฟล์', (bk ? 'ล่าสุด ' + thDate(iso(new Date(bk))) : 'ยังไม่เคยสำรอง') + (DEMO ? '' : ' · ระบบสำรอง Google Sheets ให้ทุกวันอาทิตย์ด้วย'), `<button class="btn sec" data-act="export">${ic('download')}สำรอง</button>`) + stRow('นำเข้าจากไฟล์', 'แทนที่ข้อมูลในเครื่องด้วยไฟล์ที่สำรองไว้', `<label class="btn sec st-f">${ic('up')}เลือกไฟล์<input type="file" accept="application/json" data-act="import" aria-label="เลือกไฟล์สำรอง"></label>`));
+    const bkup = stCard('pf-bk', 'สำรองข้อมูล', '', stRow('บันทึกเป็นไฟล์', (bk ? 'ล่าสุด ' + thDate(iso(new Date(bk))) : 'ยังไม่เคยสำรอง') + (DEMO ? '' : ` · ระบบสำรอง Google Sheets ให้${OPEN ? 'ทุกวัน' : 'ทุกวันอาทิตย์'}ด้วย`), `<button class="btn sec" data-act="export">${ic('download')}สำรอง</button>`) + stRow('นำเข้าจากไฟล์', 'แทนที่ข้อมูลในเครื่องด้วยไฟล์ที่สำรองไว้', `<label class="btn sec st-f">${ic('up')}เลือกไฟล์<input type="file" accept="application/json" data-act="import" aria-label="เลือกไฟล์สำรอง"></label>`));
     if (DEMO) {
       const S = [['ปิดการแชร์ไฟล์ Google Sheets', 'เปิดไฟล์ กด “แชร์” แล้วเปลี่ยน “การเข้าถึงทั่วไป” เป็น “จำกัด” เพราะในไฟล์จะมีข้อมูลส่วนตัว'], ['วางโค้ด', 'ในไฟล์นั้น เปิด ส่วนขยาย › Apps Script ลบโค้ดเดิม วางโค้ดจาก Code.gs แล้วใส่ PIN 6 หลักที่ SETUP_PIN'], ['เรียกใช้ setup', 'เลือกฟังก์ชัน setup กด “เรียกใช้” และอนุญาตสิทธิ์ เสร็จแล้วลบ PIN ออกจากโค้ดและบันทึก'], ['ทำให้ใช้งานได้', 'เลือก “เว็บแอป” เรียกใช้ในฐานะ “ฉัน” ผู้มีสิทธิ์เข้าถึง “ทุกคน” แล้วคัดลอก URL ที่ลงท้าย /exec'], ['ตรวจ URL', 'วาง URL ด้านล่าง ถ้าใช้ได้ แอปจะสร้างไฟล์ config.js ให้']];
       return stCard('pf-data', 'เชื่อมกับ Google Sheets', '', head('', 'ตอนนี้เป็นโหมดสาธิต', 'ข้อมูลอยู่ในเบราว์เซอร์นี้ที่เดียว ยังไม่ขึ้นในเครื่องอื่น') + `<ol class="st-s">${S.map(x => `<li><b>${x[0]}</b><span>${x[1]}</span></li>`).join('')}</ol>
@@ -2201,7 +2235,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
         + (h.wait || h.err ? '' : `<ul class="st-ck">${ck(!h.sheetOpen, h.sheetOpen ? 'ไฟล์ฐานข้อมูลเปิดให้คนที่มีลิงก์ดูได้' : 'ไฟล์ฐานข้อมูลเป็นส่วนตัว', 'เปิดไฟล์ กด “แชร์” แล้วเปลี่ยน “การเข้าถึงทั่วไป” เป็น “จำกัด”')}${ck(!h.missing.length, h.missing.length ? 'แผ่นงานไม่ครบ' : 'แผ่นงานครบ', 'เรียกใช้ setup ใน Apps Script อีกครั้ง')}${ck(h.folder, h.folder ? 'โฟลเดอร์หลักฐานพร้อม' : 'ไม่พบโฟลเดอร์หลักฐาน', 'ตรวจถังขยะใน Google Drive')}${ck(h.drive, h.drive ? 'ส่งเอกสารไป Google Docs ได้' : 'ยังส่งเอกสารไป Google Docs ไม่ได้', 'ไม่บังคับ: เพิ่มบริการ Drive API ใน Apps Script')}</ul>`)
         + `<div class="btns"><button class="btn saf" data-act="sync">${ic('cloud')}ซิงก์ตอนนี้</button><button class="btn sec" data-act="health">ตรวจอีกครั้ง</button>${h.sheetUrl ? `<a class="btn sec" href="${esc(h.sheetUrl)}" target="_blank" rel="noopener">${ic('link')}เปิด Google Sheets</a>` : ''}</div>`)
       + (L ? stCard('pf-mv', 'ข้อมูลเดิมในเครื่องนี้', '', stRow('ยังไม่ได้ย้ายขึ้น Google Sheets', `${rowCount(L.db)} รายการจากโหมดสาธิต`, `<button class="btn sec" data-act="mvopen">${ic('up')}ย้ายข้อมูล</button>`)) : '')
-      + bkup + stCard('pf-out', 'การเข้าสู่ระบบ', '', stRow('ออกจากระบบในเครื่องนี้', 'ครั้งหน้าต้องใส่ PIN อีกครั้ง', '<button class="btn danger" data-act="logout">ออกจากระบบ</button>'));
+      + bkup + stCard('pf-out', 'การเข้าสู่ระบบ', '', OPEN && !realTok() ? stRow('เปิดใช้โดยไม่ต้องใส่ PIN', 'ใครเปิดที่อยู่เว็บนี้ก็ดู แก้ และลบข้อมูลได้ จึงไม่ควรส่งที่อยู่หลักให้ผู้อื่น ระบบสำรองข้อมูลทุกวันและเก็บย้อนหลัง 21 ฉบับ · เปิดใช้ PIN อีกครั้ง: เปลี่ยน NO_PIN เป็น false ทั้งใน Code.gs และ config.js', '') : OPEN ? stRow('กำลังแสดงลิงก์ของ ผอ. ในเครื่องนี้', 'กดซ่อนเมื่อใช้เสร็จ แอปยังใช้งานได้ตามปกติ', '<button class="btn sec" data-act="logout">ซ่อนลิงก์</button>') : stRow('ออกจากระบบในเครื่องนี้', 'ครั้งหน้าต้องใส่ PIN อีกครั้ง', '<button class="btn danger" data-act="logout">ออกจากระบบ</button>'));
   }
 
   /* ---------- สร้างแผนใหม่ / คัดลอก / แม่แบบ / นำเข้า ---------- */
@@ -2623,7 +2657,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
     return reportHTML();
   }
   function render() {
-    const r = route(), owner = DEMO || !!store.get(LS.tok);
+    const r = route(), owner = DEMO || !!tok();
     const qp = r.q.get('p');
     if (qp && qp !== curId && planById(qp) && (owner || DEMO)) bindPlan(qp);
     const guest = r.name === 'peer' || (r.name === 'director' && !owner);
@@ -2633,7 +2667,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
     $('#psw').hidden = guest;
     if (!guest && !owner) { main.innerHTML = vLogin(); document.body.classList.add('guest'); $('#psw').hidden = true; return; }
     const v = VIEWS[r.name] || vHome;
-    main.innerHTML = '<div class="view">' + (owner ? crumb(r) + groupTabs(r.name) : '') + v(r) + '</div>' + GOV_FOOT;
+    main.innerHTML = '<div class="view">' + (owner ? gsBanner() + crumb(r) + groupTabs(r.name) : '') + v(r) + '</div>' + GOV_FOOT;
     document.body.dataset.sec = (ROUTE_INFO[r.name] || [1])[0];
     animateIn(); foldLong(r.name); if (owner) { updateBell(); queueBook(); }
     const sOn = $('.mst .on'); if (sOn) sOn.parentNode.scrollLeft = sOn.offsetLeft - (sOn.parentNode.clientWidth - sOn.offsetWidth) / 2;
@@ -2660,7 +2694,7 @@ ${nx.length ? `งานสำคัญที่จะทำต่อคือ $
     for (let i = 0; i < 60; i++) { const p = document.createElement('i'); p.style.left = Math.random() * 100 + '%'; p.style.background = cols[i % 6]; p.style.animationDelay = Math.random() * 0.5 + 's'; c.appendChild(p); }
     setTimeout(() => (c.innerHTML = ''), 2400);
   }
-  function openSheet(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheetBack').hidden = false; setTimeout(() => { const f = $('#sheetBody .ms-a, #sheetBody .nt') || $('#sheetBody input:not([type=file]),#sheetBody textarea,#sheetBody button'); f && f.focus({ preventScroll: true }); $('.sheet').scrollTop = 0; }, 50); }
+  function openSheet(title, html) { $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheetBack').hidden = false; setTimeout(() => { const f = $('#sheetBody .ms-a, #sheetBody .nt') || $(matchMedia('(pointer:coarse)').matches ? '#sheetClose' : '#sheetBody .ti-b') || $('#sheetBody input:not([type=file]),#sheetBody textarea,#sheetBody button'); /* มือถือ: ไม่ให้แป้นพิมพ์เด้งเองจนบังกล่อง */ f && f.focus({ preventScroll: true }); $('.sheet').scrollTop = 0; }, 50); }
   function moreSheet() {
     const nav = $('#nav'); let html = '', open = false;
     Array.from(nav.children).forEach(el => {
@@ -2763,8 +2797,9 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
     if (a === 'evview') { evView(b.dataset.id); return; }
     if (a === 'evsample') { const on = !evSampleOn(); store.set('viriya-evsample', on); toast(on ? 'แสดงหลักฐานตัวอย่างแล้ว' : 'ซ่อนหลักฐานตัวอย่างแล้ว', 'ok'); render(); return; }
     if (a === 'evadd') { const g = route().arg; evAddSheet(new URLSearchParams(GOAL_IDS.includes(g) ? { g } : {})); return; }
+    if (a === 'taskinfo') { if (!e.target.closest('.si-ck')) infoSheet(b.dataset.id); return; }
     if (a === 'sendtask') { sendSheet(b.dataset.id); return; }
-    if (a === 'donetask') { setDone(b.dataset.id, 1); toast('ดีมาก! ทำเสร็จอีก 1 งาน', 'ok'); render(); return; }
+    if (a === 'donetask') { closeSheet(); setDone(b.dataset.id, 1); toast('ดีมาก! ทำเสร็จอีก 1 งาน', 'ok'); render(); return; }
     if (a === 'docedit') { docToggle(b); return; }
     if (a === 'docword') { docWord(b); return; }
     if (a === 'docgdoc') { docGdoc(b); return; }
@@ -2822,7 +2857,7 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
     else if (a === 'health') { health = null; render(); }
     else if (a === 'cfgdl') { const u = b.dataset.url, x = document.createElement('a'); x.href = URL.createObjectURL(new Blob([`/* ตั้งค่าการเชื่อมต่อ: URL เว็บแอปจาก Apps Script · ไฟล์นี้ไม่มีรหัสลับ */\nwindow.VIRIYA_CONFIG = {\n  API_URL: '${u}'\n};\n`], { type: 'text/javascript' })); x.download = 'config.js'; x.click(); setTimeout(() => URL.revokeObjectURL(x.href), 2000); }
     else if (a === 'pfedit') {
-      const q = P.profile, fl = (id, l, n, h) => `<label for="${id}">${l}${h ? ` <span class="hint">${h}</span>` : ''}</label><input id="${id}" name="${n}" value="${esc(q[n] || '')}" maxlength="160">`;
+      const q = P.profile, fl = (id, l, n, h) => `<label for="${id}">${l}${h ? ` <span class="hint">${h}</span>` : ''}</label>${String(q[n] || '').length > 26 || ['study', 'school', 'position', 'affiliation'].includes(n) ? `<textarea id="${id}" name="${n}" rows="2" maxlength="160" class="ta1">${esc(q[n] || '')}</textarea>` : `<input id="${id}" name="${n}" value="${esc(q[n] || '')}" maxlength="160">`}`;
       openSheet('แก้ไขข้อมูลส่วนตัว', `<form class="form" data-form="pfinfo">${fl('pi1', 'ชื่อ ฉายา (นามสกุล)', 'name')}${fl('pi2', 'ชื่อที่ใช้ทักทาย', 'short')}${fl('pi3', 'ตำแหน่ง', 'position')}${fl('pi4', 'สถานศึกษา', 'school')}${fl('pi5', 'สังกัด', 'affiliation')}${fl('pi6', 'การศึกษา', 'study')}<p class="meta">ใช้ในโปรไฟล์ รายงาน และบันทึกข้อความ · ประวัติในรูปเล่มแก้ที่ปุ่ม “แก้ไขรูปเล่ม”</p><div class="btns"><button class="btn saf full">${ic('check')}บันทึก</button></div></form>`);
     }
     else if (a === 'calday') { calSel = b.dataset.d; $$('.cd.sel').forEach(x => { x.classList.remove('sel'); x.setAttribute('aria-pressed', 'false'); }); b.classList.add('sel'); b.setAttribute('aria-pressed', 'true'); $('.cal-day').outerHTML = dayPanel(calSel); const pn = $('.cal-day'); if (innerWidth < 1100) pn.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); }
@@ -2849,7 +2884,7 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
 
   async function directorNote(kind, text) {
     const r = route(), row = { id: uid('n'), date: todayIso(), kind: kind === 'acknowledge' ? 'ack' : 'comment', text, reply: '' };
-    if (DEMO || store.get(LS.tok)) put('notes', row);
+    if (DEMO || tok()) put('notes', row);
     else {
       try { const d = await api(kind, { k: r.q.get('k') || store.get(LS.dirk, ''), text }); FULL.notes.push(d); bindData(); }
       catch (e) { toast(e.message === 'NET' ? 'ไม่มีอินเทอร์เน็ต กรุณาลองใหม่' : e.message, 'err'); return; }
@@ -2859,7 +2894,7 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
   /* การกระทำของผู้อำนวยการ: โหมดสาธิตแก้ในเครื่อง • โหมดจริงส่งผ่านลิงก์ผู้บริหาร (k) */
   async function directorAct(action, payload, localFn, okMsg) {
     if (DEMO) { localFn(P); savePlan(P); toast(okMsg, 'ok'); render(); return; }
-    if (!(route().q.get('k') || (!store.get(LS.tok) && store.get(LS.dirk, '')))) { toast('ต้องเปิดจากลิงก์ผู้บริหาร จึงจะบันทึกการพิจารณาได้', 'err'); return; }
+    if (!(route().q.get('k') || (!tok() && store.get(LS.dirk, '')))) { toast('ต้องเปิดจากลิงก์ผู้บริหาร จึงจะบันทึกการพิจารณาได้', 'err'); return; }
     try { await api(action, Object.assign({ k: route().q.get('k') || store.get(LS.dirk, '') }, payload)); toast(okMsg, 'ok'); await syncAll(); }
     catch (e) { toast(e.message === 'NET' ? 'ไม่มีอินเทอร์เน็ต กรุณาลองใหม่' : e.message, 'err'); }
   }
@@ -2874,7 +2909,7 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
     switch (kind) {
       case 'login':
         btn.disabled = true;
-        try { const r = await api('login', { pin: d.pin }); store.set(LS.tok, r.token); store.set(LS.keys, { k: r.viewerKey, q: r.peerCode }); toast('ยินดีต้อนรับ', 'ok'); render(); syncAll(); }
+        try { const r = await api('login', { pin: d.pin }); store.set(LS.tok, r.token); store.set(LS.keys, { k: r.viewerKey, q: r.peerCode }); toast(OPEN ? 'แสดงลิงก์แล้ว' : 'ยินดีต้อนรับ', 'ok'); render(); syncAll(); }
         catch (x) { toast(x.message === 'NET' ? 'เชื่อมต่อไม่ได้' : x.message, 'err'); btn.disabled = false; }
         return;
       case 'b1': case 'b2': case 'b3': case 'b4': {
@@ -2945,14 +2980,14 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
         put('indlog', { id: old ? old.row.id : undefined, ind: ind.id, date: od || d.pd, value: g, note: JSON.stringify({ n: num(d.n), full, pre, post, pd: d.pd, od }) }, true); closeSheet();
         toast(post === '' ? 'บันทึกคะแนนก่อนเรียนแล้ว' : `บันทึกแล้ว · ${indicator(ind).cur}`, 'ok'); if (isMet(ind)) confetti(); break;
       }
-      case 'pfinfo': if (!d.name.trim()) { toast('กรุณาใส่ชื่อ', 'err'); return; } P.profile = Object.assign({}, P.profile, Object.fromEntries(['name', 'short', 'position', 'school', 'affiliation', 'study'].map(k => [k, d[k].trim()]))); savePlan(P); closeSheet(); toast('บันทึกข้อมูลส่วนตัวแล้ว', 'ok'); break;
+      case 'pfinfo': if (!d.name.trim()) { toast('กรุณาใส่ชื่อ', 'err'); return; } P.profile = Object.assign({}, P.profile, Object.fromEntries(['name', 'short', 'position', 'school', 'affiliation', 'study'].map(k => [k, d[k].replace(/\s+/g, ' ').trim()]))); savePlan(P); closeSheet(); toast('บันทึกข้อมูลส่วนตัวแล้ว', 'ok'); break;
       case 'apiurl': {
         const u = d.url.trim(), out = $('#api-r'), say = (k, h) => { out.className = 'api-r ' + k; out.innerHTML = h; };
         if (!/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/.test(u)) { say('bad', 'URL ต้องขึ้นต้นด้วย https://script.google.com/ และลงท้ายด้วย /exec'); return; }
         btn.disabled = true; say('', 'กำลังตรวจ…');
         try {
           const j = await (await fetch(u)).json(); if (!j.ok || !/วิริยะ ID Plan API/.test(j.data)) throw 0;
-          say('good', `<b>เชื่อมต่อได้</b> ดาวน์โหลด config.js แล้วอัปโหลดทับไฟล์เดิมบน GitHub เปิดแอปใหม่จะพบหน้าใส่ PIN<div class="btns"><button type="button" class="btn saf" data-act="cfgdl" data-url="${esc(u)}">${ic('download')}ดาวน์โหลด config.js</button></div>`);
+          say('good', `<b>เชื่อมต่อได้</b> ดาวน์โหลด config.js แล้วอัปโหลดทับไฟล์เดิมบน GitHub แล้วเปิดแอปใหม่<div class="btns"><button type="button" class="btn saf" data-act="cfgdl" data-url="${esc(u)}">${ic('download')}ดาวน์โหลด config.js</button></div>`);
         } catch (x) { say('bad', 'ยังเชื่อมต่อไม่ได้ ตรวจว่าตั้ง “ผู้ที่มีสิทธิ์เข้าถึง” เป็น “ทุกคน” และใช้โค้ดรุ่นล่าสุด'); }
         btn.disabled = false; return;
       }
@@ -3013,22 +3048,22 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
       const s = iso(d); db0.english.push(u({ id: uid('en'), date: s, minutes: 0, words: 0, lessons: [1, 2, 2, 2, 2, 3][Math.floor(rnd() * 6)], activity: 'Duolingo', note: '' }));
       if (rnd() < 0.9) db0.evidence.push(u({ id: uid('ev'), date: s, goal: 'G3', ind: 'i18', task: 'duo:' + s, title: 'ภาพส่งด่าน ' + thDate(s), type: 'image', thumb: 'assets/evidence/g3-day.webp', url: '' }));
     }
-    const late = L.tasks.find(t => t.m === 1 && t.g === 'G4' && !t.d); /* เหลืองานค้าง 1 ชิ้นให้เห็นช่อง “ค้างส่ง” */
-    L.tasks.forEach(t => { if (t === late) return; if ((t.m <= 1 && rnd() < 0.93) || (t.m === 2 && rnd() < 0.4)) db0.taskStatus.push(u({ id: t.id, done: 1, done_at: t.m === 0 ? '2026-12-31' : '2027-01-31' })); });
+    const late = L.tasks.find(t => t.m === 0 && t.g === 'G4' && !t.d); /* เหลืองานค้าง 1 ชิ้นให้เห็นช่อง “ค้างส่ง” */
+    L.tasks.forEach(t => { if (t === late) return; if ((t.m === 0 && rnd() < 0.93) || (t.m === 1 && rnd() < 0.4)) db0.taskStatus.push(u({ id: t.id, done: 1, done_at: t.m === 0 ? '2027-01-29' : '2027-02-12' })); });
     /* หลักฐานตัวอย่างของข้อมูลจำลอง: เฉพาะผลงานเดือนแรก ๆ ที่ติ๊กแล้ว เพื่อให้เห็นความต่างของ “ทำแล้ว” กับ “มีหลักฐาน” */
-    L.tasks.filter(t => t.d && db0.taskStatus.some(x => x.id === t.id)).forEach((t, k) => { if (k % 4 !== 3) db0.evidence.push(u({ id: uid('ev'), date: t.m === 0 ? '2026-12-30' : '2027-01-30', goal: t.g, ind: '', task: t.id, title: t.t, type: 'file', thumb: '', url: '' })); });
-    [['2026-12-20', 4, 'ส่วนที่ 1 หน่วยที่ 2'], ['2027-01-31', 6, 'ส่วนที่ 1 หน่วยที่ 5']].forEach(x => { db0.indlog.push(u({ id: uid('il'), ind: 'i17', date: x[0], value: x[1], note: x[2] })); db0.evidence.push(u({ id: uid('ev'), date: x[0], goal: 'G3', ind: 'i17', task: '', title: 'Duolingo Score ' + x[1], type: 'file', thumb: '', url: '' })); });
-    db0.indlog.push(u({ id: uid('il'), ind: 'i15', date: '2027-01-08', value: '', note: JSON.stringify({ n: 36, full: 30, pre: 12.4, post: '', pd: '2027-01-08', od: '' }) }));
+    L.tasks.filter(t => t.d && db0.taskStatus.some(x => x.id === t.id)).forEach((t, k) => { if (k % 4 !== 3) db0.evidence.push(u({ id: uid('ev'), date: t.m === 0 ? '2027-01-29' : '2027-02-12', goal: t.g, ind: '', task: t.id, title: t.t, type: 'file', thumb: '', url: '' })); });
+    [['2027-01-05', 4, 'ส่วนที่ 1 หน่วยที่ 2'], ['2027-01-31', 6, 'ส่วนที่ 1 หน่วยที่ 5']].forEach(x => { db0.indlog.push(u({ id: uid('il'), ind: 'i17', date: x[0], value: x[1], note: x[2] })); db0.evidence.push(u({ id: uid('ev'), date: x[0], goal: 'G3', ind: 'i17', task: '', title: 'Duolingo Score ' + x[1], type: 'file', thumb: '', url: '' })); });
+    db0.indlog.push(u({ id: uid('il'), ind: 'i15', date: '2027-01-21', value: '', note: JSON.stringify({ n: 36, full: 30, pre: 12.4, post: '', pd: '2027-01-21', od: '' }) }));
     db0.meetings.push(u({ id: uid('me'), no: 1, date: '2027-01-27', topic: 'วางแผนการสอนภาคเรียนที่ 2 และการใช้เกมทบทวน', agreements: 'แบ่งหน้าที่ทำสื่อหน่วยละ 1 คน', feedback: 'พูดเร็วไป ควรเว้นจังหวะให้ครูถาม', confidence: 2 }));
     db0.meetings.push(u({ id: uid('me'), no: 2, date: '2027-02-12', topic: 'สรุปผลการทดสอบก่อนเรียน', agreements: 'ครูทุกท่านตรวจข้อสอบร่วมกันวันศุกร์', feedback: 'สรุปข้อตกลงชัดเจนขึ้น', confidence: 3 }));
-    [[2, 1, 1, 2], [3, 3, 4, 2], [3, 3, 3, 2, 2, 2, 2, 2]].forEach((sc, k) => [LP.confidenceItems, LP.hbrItems, MD.comp.map(z => z[1])][k].forEach((x, i) => db0.ratings.push(u({ id: uid('ra'), date: '2026-12-18', kind: ['conf', 'hbr', 'exec'][k], item: x, score: sc[i] }))));
+    [[2, 1, 1, 2], [3, 3, 4, 2], [3, 3, 3, 2, 2, 2, 2, 2]].forEach((sc, k) => [LP.confidenceItems, LP.hbrItems, MD.comp.map(z => z[1])][k].forEach((x, i) => db0.ratings.push(u({ id: uid('ra'), date: '2027-01-05', kind: ['conf', 'hbr', 'exec'][k], item: x, score: sc[i] }))));
     db0.indlog.push(u({ id: uid('il'), ind: 'i5', date: '2027-01-31', value: 19, note: 'จากบทความเดิม 15 + อ่านเพิ่ม 4' }), u({ id: uid('il'), ind: 'i5', date: '2027-02-14', value: 27, note: '' }), u({ id: uid('il'), ind: 'i2', date: '2027-02-13', value: 72, note: 'ม.1/1 76% ม.1/2 68%' }));
     [['s1', 'อาจารย์ที่ปรึกษา (ตัวอย่าง)', 1], ['s2', 'ผู้อำนวยการ (ตัวอย่าง)', 1], ['s3', 'ครูกลุ่มวิชา ก (ตัวอย่าง)', 1], ['s6', 'เพื่อนร่วมรุ่น ข (ตัวอย่าง)', 0]].forEach(x => db0.indlog.push(u({ id: uid('il'), ind: 'board', date: '2027-01-10', value: '', note: JSON.stringify({ s: x[0], n: x[1], ok: x[2], f: MD.seats.find(z => z.id === x[0]).freq }) })));
     [['2027-01-18', 's1', 'ขอบเขตหัวข้อวิทยานิพนธ์', 'ลดตัวแปรให้เหลือ 2 ตัว', 'ปรับชื่อเรื่องและส่งใหม่', 1], ['2027-02-12', 's3', 'การนำประชุมครั้งที่ 2', 'เว้นจังหวะให้ครูถาม', 'ถามความเห็นทุกคนก่อนสรุป', 0]].forEach(x => db0.indlog.push(u({ id: uid('il'), ind: 'bcon', date: x[0], value: '', note: JSON.stringify({ s: x[1], q: x[2], r: x[3], a: x[4], fb: x[5] }) })));
-    db0.weekly.push(u({ id: uid('wk'), week: 8, date: '2027-02-07', en_hours: '9 ด่าน', done: 'สอนหน่วยที่ 13 ครบ 2 ห้อง; อ่านงานวิจัย 2 เรื่อง', speaking: 'ซ้อมบทเปิดประชุม 2 รอบ', lesson: 'ลืมตรวจข้อมูลเกมวันศุกร์', next: 'ตั้งเตือนวันศุกร์ 15.30 น.' }));
+    db0.weekly.push(u({ id: uid('wk'), week: 6, date: '2027-02-07', en_hours: '9 ด่าน', done: 'สอนหน่วยที่ 12 ครบ 2 ห้อง; อ่านงานวิจัย 2 เรื่อง', speaking: 'ซ้อมบทเปิดประชุม 2 รอบ', lesson: 'ลืมตรวจข้อมูลเกมวันศุกร์', next: 'ตั้งเตือนวันศุกร์ 15.30 น.' }));
     db0.notes.push(u({ id: uid('no'), date: '2027-01-15', kind: 'ack', text: 'รับทราบแผน', reply: '' }), u({ id: uid('no'), date: '2027-02-09', kind: 'comment', text: 'ผลการทดสอบก่อนเรียนชัดเจนดี ขอให้นำเสนอในที่ประชุมครูเดือนมิถุนายน', reply: 'รับทราบ จะเตรียมสไลด์ไม่เกิน 10 หน้า' }));
     FULL = db0; saveDb();
-    L.status = 'approved'; L.proposed_at = '2026-12-11'; L.approvals = [{ date: '2026-12-20', decision: 'approve', comment: '', by: 'ข้อมูลตัวอย่าง', demo: true }];
+    L.status = 'approved'; L.proposed_at = '2026-12-28'; L.approvals = [{ date: '2027-01-04', decision: 'approve', comment: '', by: 'ข้อมูลตัวอย่าง', demo: true }];
     PLANS = []; delete L.legacy; PLANS.push(L); savePlans();
     store.set(LS.today, sim); bindPlan(LEGACY_ID);
   }
@@ -3063,5 +3098,5 @@ if (!DEMO) { toast('กำลังส่งข้อมูลขึ้น Googl
   if (DEMO && /[?&]guide-sample\b/.test(location.search) && !localStorage.getItem(LS.db)) loadSample();
   bindPlan(store.get(LS.cur, null) || defaultPlanId());
   lastRoute = route().name;
-  render(); setSync(DEMO ? 'demo' : !store.get(LS.tok) && !['peer', 'director'].includes(lastRoute) ? 'auth' : outbox.length ? 'off' : 'ok'); syncAll();
+  render(); setSync(DEMO ? 'demo' : !tok() && !['peer', 'director'].includes(lastRoute) ? 'auth' : outbox.length ? 'off' : 'ok'); syncAll();
 })();

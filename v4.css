@@ -1045,3 +1045,74 @@ section.mtask{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.5fr);g
 .st-ver{text-align:center;margin-top:18px}.mv-p{font-weight:600;color:var(--indigo)}
 @media (max-width:980px){.st-g{grid-template-columns:minmax(0,1fr)}.st-n{position:static;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.st-n a{background:var(--paper);box-shadow:inset 0 0 0 1px var(--line2);align-items:flex-start;padding:12px}.st-n a.on{box-shadow:inset 0 0 0 2px var(--gold)}}
 @media (max-width:600px){.pf4{flex-wrap:wrap;gap:14px;padding:18px}.pf4-ph{width:76px;height:76px}.pf4-logos{width:100%}.pf4-logos img{width:46px;height:46px}.st-p .card.st{padding:18px 16px}.st-n small{display:none}.st-n a{align-items:center;min-height:52px}.st-n b{font-size:14px}.st-dl>div{grid-template-columns:minmax(0,1fr);gap:0}.st-r:not(:has(.swt)):has(.st-c .btn,.st-c input){flex-wrap:wrap}.st-r:not(:has(.swt)):has(.st-c .btn,.st-c input) .st-t{flex-basis:100%}.st-u>div:first-of-type{flex-wrap:wrap}.st-u input{flex-basis:100%}.st-u .btn{width:100%}}
+
+/* ===== 4.14 คำอธิบายงาน ===== */
+.si[data-act]{cursor:pointer}
+.si-b{display:block;width:100%;min-width:0;padding:4px 0;border:0;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:8px}
+.si-b .si-t{display:block;overflow-wrap:anywhere}
+.si-i{color:var(--indigo);text-decoration:underline;text-decoration-color:rgba(20,51,107,.35);text-underline-offset:3px}
+.si:hover .si-i{text-decoration-color:currentColor}
+.sx .mi-q{background:transparent!important;color:#fff!important;border:1px solid rgba(255,255,255,.5)!important;box-shadow:none!important}
+.sx .mi-q:hover{background:rgba(255,255,255,.12)!important}
+.hi{flex-direction:row-reverse}
+.ti-q{flex:none;width:44px;height:44px;margin:-6px -8px -6px 0;padding:0;border:0;background:none;cursor:pointer;display:grid;place-items:center;font:600 15px 'Anuphan',sans-serif;color:var(--indigo)}
+.ti-q:before{content:'';grid-area:1/1;width:26px;height:26px;border-radius:50%;background:var(--indigo-c)}
+.ti-q{line-height:1;isolation:isolate}.ti-q:before{z-index:-1}
+.ti-b{display:grid;gap:18px;margin:18px 0 6px}
+.ti-b h3{margin:0 0 4px;font:600 16px 'Anuphan',sans-serif;color:var(--cd,#14336B)}
+.ti-b p{margin:0;font-size:16px;line-height:1.75}
+.ti-b ol{margin:0;padding:0;list-style:none;counter-reset:t;display:grid;gap:10px}
+.ti-b ol li{counter-increment:t;display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;line-height:1.7}
+.ti-b ol li:before{content:counter(t);width:28px;height:28px;border-radius:50%;background:var(--c,#14336B);color:#fff;font:600 14px/28px 'Anuphan',sans-serif;text-align:center}
+.ti-b dl{margin:0;display:grid;gap:8px}
+.ti-b dl>div{padding:10px 14px;border-radius:12px;background:var(--ivory-2,#F1EDE2)}
+.ti-b dt{font-weight:600}.ti-b dd{margin:0;line-height:1.65}
+.ti-a{position:sticky;bottom:calc(-18px - var(--sa-b,0px));margin:16px -18px calc(-18px - var(--sa-b,0px))!important;padding:14px 18px calc(14px + var(--sa-b,0px));background:#fff;border-top:1px solid var(--line2);align-items:center}
+.ta1{min-height:62px!important;resize:vertical}
+
+/* ===== 4.14 มือถือ: ช่องกรอกไม่ล้น ไม่ทับกัน (iPhone กำหนดความกว้างช่องวันที่เอง จึงต้องสั่งให้หดได้) ===== */
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+input,select,textarea{box-sizing:border-box;max-width:100%;min-width:0}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-height:46px;text-align:left;line-height:1.4}
+input[type=date]::-webkit-date-and-time-value{text-align:left;margin:0;min-height:1.4em}
+.form input[type=file]{overflow:hidden;text-overflow:ellipsis}
+.row2>*,.form>*,.sheet>*,.card>*{min-width:0}
+.row2{align-items:end}.row2:has(textarea){align-items:start}
+.sheet{box-sizing:border-box}
+@supports (height:1dvh){.sheet{max-height:88dvh}}
+@media (max-width:599px){
+  .row2{grid-template-columns:minmax(0,1fr);gap:14px}
+  .form input,.form select,.form textarea,.st-c input,td select,td input:not([type=checkbox]):not([type=radio]){font-size:16px!important}
+  .top{gap:6px;padding-left:10px;padding-right:10px;max-width:100%}
+  .psw{flex:0 1 auto;min-width:0;overflow:hidden}.psw span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+  .tb{flex:none}
+  .btn{white-space:normal;height:auto;text-align:center;max-width:100%}
+  .chip,.sb,.tag{max-width:100%}
+  .card,.banner,.sheet,.page-head,.list-item{overflow-wrap:break-word}
+  .page-head>div,.list-item>div{min-width:0}
+  table.stack td{min-width:0;overflow-wrap:anywhere}
+  .clt.stack td:last-child{display:grid!important;grid-template-columns:minmax(0,1fr)!important;gap:8px;text-align:left!important}
+  .clt.stack td:last-child select,.clt.stack td:last-child input{width:100%;margin:0;min-height:46px}
+  .ev .bd b{overflow-wrap:anywhere}
+  .tl9-b b{overflow:hidden;text-overflow:ellipsis}.tl9-b span{display:none}
+  .st-r{flex-wrap:wrap}.st-c{max-width:100%}
+}
+@media (max-width:389px){
+  .tbi{width:40px}.tb-go{width:42px;height:42px;margin-left:2px}
+  .brand .logo-img{width:40px;height:40px}
+  .psw{font-size:15px;padding:0 2px}
+}
+
+@media (max-width:599px){
+  .tl9-b{white-space:normal;line-height:1.25;font-size:14px;padding:0 8px}
+  .n b,td.n b{overflow-wrap:anywhere}
+  .clt.stack td.no{text-align:left!important}
+  .hb-main small,.gprog small{white-space:normal}
+}
+.evp em,.ev .th em{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+@media (max-width:599px){.steps9,.wz,.stp9{align-items:stretch}}
+
+@media (max-width:599px){.stack td b,.stack td .meta{white-space:normal;overflow-wrap:anywhere;min-width:0}.stack td.no{width:auto!important}}
+
+.wst3{align-items:stretch}.wst3>*{height:auto}
+.ti-b:focus{outline:none}
